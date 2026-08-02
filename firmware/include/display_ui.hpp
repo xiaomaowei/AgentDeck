@@ -17,6 +17,7 @@ class DisplayUi {
 
  private:
   void drawScreen(uint32_t now_ms);
+  void drawElapsed(uint32_t now_ms);
   void drawStatusIcon(uint32_t now_ms);
   void drawWrappedMessage(const String& message);
   uint16_t statusColor() const;

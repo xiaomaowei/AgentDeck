@@ -47,17 +47,27 @@ void DisplayUi::showProvisioning(const String& ssid, const String& password) {
   gfx_->setCursor(12, 12);
   gfx_->print("AgentDeck Setup");
   gfx_->setTextSize(1);
-  gfx_->setTextColor(kWhite);
-  gfx_->setCursor(12, 52);
-  gfx_->print("Wi-Fi: ");
-  gfx_->println(ssid);
-  gfx_->setCursor(12, 72);
-  gfx_->print("Password: ");
-  gfx_->println(password);
   gfx_->setTextColor(kMuted);
-  gfx_->setCursor(12, 104);
-  gfx_->println("Open 192.168.4.1 to configure");
-  gfx_->println("Wi-Fi and Bridge host.");
+  gfx_->setCursor(12, 45);
+  gfx_->print("Wi-Fi SSID");
+  gfx_->setTextColor(kWhite);
+  gfx_->setTextSize(2);
+  gfx_->setCursor(12, 58);
+  gfx_->print(ssid);
+  gfx_->setTextSize(1);
+  gfx_->setTextColor(kMuted);
+  gfx_->setCursor(12, 88);
+  gfx_->print("Password");
+  gfx_->setTextColor(kWhite);
+  gfx_->setTextSize(2);
+  gfx_->setCursor(12, 101);
+  gfx_->print(password);
+  gfx_->setTextSize(1);
+  gfx_->setTextColor(kMuted);
+  gfx_->setCursor(12, 136);
+  gfx_->println("Open 192.168.4.1 to configure Wi-Fi");
+  gfx_->setCursor(12, 150);
+  gfx_->println("and the desktop Bridge host.");
 }
 
 void DisplayUi::showConnection(const String& message) {
@@ -74,10 +84,14 @@ void DisplayUi::setState(const AgentState& state) {
 
 void DisplayUi::tick(uint32_t now_ms) {
   const uint32_t elapsed = state_.elapsed_seconds + (now_ms - state_.received_at_ms) / 1000;
-  if (dirty_ || elapsed != last_second_) {
+  if (dirty_) {
     drawScreen(now_ms);
     last_second_ = elapsed;
-  } else if (now_ms - last_animation_ >= kAnimationIntervalMs) {
+  } else if (elapsed != last_second_) {
+    drawElapsed(now_ms);
+    last_second_ = elapsed;
+  } else if ((state_.status == Status::kWorking || state_.status == Status::kWaiting) &&
+             now_ms - last_animation_ >= kAnimationIntervalMs) {
     drawStatusIcon(now_ms);
     last_animation_ = now_ms;
   }
@@ -101,6 +115,20 @@ void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->print(statusLabel(state_.status));
   drawWrappedMessage(state_.message);
 
+  drawElapsed(now_ms);
+
+  gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
+  gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
+  gfx_->setTextColor(kWhite);
+  gfx_->setTextSize(1);
+  gfx_->setCursor(37, 147);
+  gfx_->print(state_.requires_action ? "BOTTOM: Approve" : "BOTTOM: Project");
+  gfx_->setCursor(state_.requires_action ? 205 : 208, 147);
+  gfx_->print(state_.requires_action ? "TOP: Reject" : "TOP: Clear");
+  dirty_ = false;
+}
+
+void DisplayUi::drawElapsed(uint32_t now_ms) {
   const uint32_t elapsed = state_.elapsed_seconds + (now_ms - state_.received_at_ms) / 1000;
   const uint32_t hours = elapsed / 3600;
   const uint8_t minutes = (elapsed % 3600) / 60;
@@ -108,19 +136,11 @@ void DisplayUi::drawScreen(uint32_t now_ms) {
   char time_text[16];
   snprintf(time_text, sizeof(time_text), "%02lu:%02u:%02u",
            static_cast<unsigned long>(hours), minutes, seconds);
+  gfx_->fillRect(240, 52, 70, 18, kBackground);
   gfx_->setTextColor(kMuted);
   gfx_->setTextSize(1);
   gfx_->setCursor(244, 58);
   gfx_->print(time_text);
-
-  gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
-  gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
-  gfx_->setTextColor(kWhite);
-  gfx_->setCursor(state_.requires_action ? 57 : 58, 147);
-  gfx_->print(state_.requires_action ? "Approve" : "Project");
-  gfx_->setCursor(state_.requires_action ? 217 : 224, 147);
-  gfx_->print(state_.requires_action ? "Reject" : "Clear");
-  dirty_ = false;
 }
 
 void DisplayUi::drawStatusIcon(uint32_t now_ms) {
