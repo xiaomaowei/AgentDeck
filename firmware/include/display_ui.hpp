@@ -10,7 +10,6 @@ class DisplayUi {
  public:
   DisplayUi();
   void begin();
-  void showProvisioning(const String& ssid, const String& password);
   void showConnection(const String& message);
   void setState(const AgentState& state);
   void tick(uint32_t now_ms);

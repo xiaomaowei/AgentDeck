@@ -13,9 +13,11 @@ from .server import BridgeSettings, create_app
 def main() -> None:
     logging.basicConfig(level=os.environ.get("AGENTDECK_LOG_LEVEL", "INFO"))
     settings = BridgeSettings(
-        host=os.environ.get("AGENTDECK_HOST", "0.0.0.0"),
+        host=os.environ.get("AGENTDECK_HOST", "127.0.0.1"),
         port=int(os.environ.get("AGENTDECK_PORT", "8765")),
         approval_timeout=float(os.environ.get("AGENTDECK_APPROVAL_TIMEOUT", "300")),
+        serial_port=os.environ.get("AGENTDECK_SERIAL_PORT") or None,
+        serial_baud=int(os.environ.get("AGENTDECK_SERIAL_BAUD", "115200")),
     )
     web.run_app(create_app(settings), host=settings.host, port=settings.port)
 

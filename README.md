@@ -2,7 +2,7 @@
 
 > AgentDeck is an open-source desktop dashboard for AI coding agents, powered by ESP32 and designed to provide real-time status, notifications, and user interactions across multiple AI assistants.
 
-AgentDeck turns a [LILYGO T-Display-S3](https://wiki.lilygo.cc/zh/products/t-display-series/t-display-s3/) into an always-visible AI coding agent companion. A Python bridge receives provider lifecycle events and streams a provider-neutral JSON protocol to the ESP32 over WebSocket.
+AgentDeck turns a [LILYGO T-Display-S3](https://wiki.lilygo.cc/zh/products/t-display-series/t-display-s3/) into an always-visible AI coding agent companion. A Python bridge receives provider lifecycle events and streams a provider-neutral JSON protocol to the ESP32 over its USB-C cable.
 
 This repository contains a working MVP for Codex while keeping the device and core bridge independent from Codex-specific event shapes.
 
@@ -14,7 +14,7 @@ Current release: **v0.1.0** — see the [MVP delivery summary](docs/releases/v0.
 flowchart LR
     A["Codex or another agent"] -->|"Lifecycle hook"| B["Provider adapter"]
     B --> C["Python 3.13 bridge"]
-    C <-->|"AgentDeck Protocol v1 / WebSocket"| D["T-Display-S3 firmware"]
+    C <-->|"AgentDeck Protocol v1 / USB Serial"| D["T-Display-S3 firmware"]
     D -->|"next, clear, approve, reject"| C
     C -->|"Provider-specific decision"| B
 ```
@@ -28,8 +28,8 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 - Live Agent, Project, Message, and Elapsed Time fields
 - Multiple agent/session state cycling and notification clearing
 - Device-side Approve and Reject actions for Codex `PermissionRequest`
-- Captive-portal Wi-Fi and Bridge host configuration
-- Automatic Wi-Fi and WebSocket reconnection
+- Automatic USB CDC serial discovery and reconnection
+- Single-cable power, firmware upload, and runtime data
 - Versioned JSON Schema and provider-neutral action protocol
 - Fail-open Codex hook forwarding when the bridge is unavailable
 
@@ -53,7 +53,6 @@ AgentDeck/
 - LILYGO T-Display-S3 (ESP32-S3R8, 16 MB Flash, 8 MB PSRAM)
 - USB-C data cable
 - Windows computer running Python 3.13
-- 2.4 GHz Wi-Fi network reachable from the Windows bridge
 
 The official board documentation specifies an ST7789V 1.9-inch LCD, 170×320 resolution, 8-bit I8080 bus, LCD power GPIO15, backlight GPIO38, and buttons GPIO0/GPIO14. AgentDeck uses the same `Arduino_ESP32PAR8Q` and `Arduino_ST7789` setup as LILYGO's official `Arduino_GFXDemo`; no display pin is inferred.
 
@@ -71,23 +70,23 @@ python -m pip install -e ".\desktop-bridge[dev]"
 agentdeck-bridge
 ```
 
-The Bridge listens on `0.0.0.0:8765`. Verify it locally:
+The Bridge listens on `127.0.0.1:8765` and automatically opens an attached AgentDeck USB device. Verify it locally:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8765/health
 ```
 
-If Windows Defender Firewall prompts, allow Python only on the trusted Private network. The ESP32 must use the Windows computer's LAN IPv4 address, not `127.0.0.1`.
-
 Environment configuration:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENTDECK_HOST` | `0.0.0.0` | Bridge listen address |
-| `AGENTDECK_PORT` | `8765` | HTTP and WebSocket port |
+| `AGENTDECK_HOST` | `127.0.0.1` | Local hook HTTP listen address |
+| `AGENTDECK_PORT` | `8765` | Local hook HTTP port |
 | `AGENTDECK_BRIDGE_URL` | `http://127.0.0.1:8765` | Hook client destination |
 | `AGENTDECK_APPROVAL_TIMEOUT` | `300` | Device approval wait in seconds |
 | `AGENTDECK_HOOK_TIMEOUT` | `310` | Hook HTTP client timeout in seconds |
+| `AGENTDECK_SERIAL_PORT` | auto | Optional explicit port such as `COM3` |
+| `AGENTDECK_SERIAL_BAUD` | `115200` | USB CDC serial baud rate |
 
 No Wi-Fi credentials, tokens, or passwords belong in the repository.
 
@@ -118,19 +117,18 @@ pio device monitor --baud 115200
 
 If upload does not start, hold BOOT, press and release RESET, release BOOT, upload, then press RESET once. See [docs/flashing.md](docs/flashing.md).
 
-## First-boot Wi-Fi setup
+## USB connection
 
-1. Power on the board. It displays a unique `AgentDeck-xxxxxx` setup SSID and generated password.
-2. Join that network from a phone or computer.
-3. Open `http://192.168.4.1` if the captive portal does not open automatically.
-4. Select Wi-Fi and enter the Bridge computer's LAN IPv4 address and port `8765`.
-5. Save. The device reconnects automatically on later boots.
+1. Flash the firmware and keep the USB-C data cable connected.
+2. Start `agentdeck-bridge`.
+3. The Bridge finds the board by its Espressif USB VID/PID and opens its COM port.
+4. The display changes from `Waiting for USB bridge` to `USB connected`.
 
-Hold both buttons while booting to reopen configuration without erasing stored credentials. See [docs/configuration.md](docs/configuration.md).
+No Wi-Fi credentials or device-side setup portal are required. See [docs/configuration.md](docs/configuration.md).
 
 ## Controls
 
-| Screen mode | Left button (GPIO0) | Right button (GPIO14) |
+| Screen mode | Bottom button (GPIO0) | Top button (GPIO14) |
 | --- | --- | --- |
 | Normal | Next project/agent | Clear notification |
 | Approval | Approve/Confirm | Reject/Cancel |

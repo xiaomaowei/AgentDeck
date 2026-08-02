@@ -40,39 +40,10 @@ void DisplayUi::begin() {
   gfx_->fillScreen(kBackground);
 }
 
-void DisplayUi::showProvisioning(const String& ssid, const String& password) {
-  gfx_->fillScreen(kBackground);
-  gfx_->setTextColor(kWorking);
-  gfx_->setTextSize(2);
-  gfx_->setCursor(12, 12);
-  gfx_->print("AgentDeck Setup");
-  gfx_->setTextSize(1);
-  gfx_->setTextColor(kMuted);
-  gfx_->setCursor(12, 45);
-  gfx_->print("Wi-Fi SSID");
-  gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(2);
-  gfx_->setCursor(12, 58);
-  gfx_->print(ssid);
-  gfx_->setTextSize(1);
-  gfx_->setTextColor(kMuted);
-  gfx_->setCursor(12, 88);
-  gfx_->print("Password");
-  gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(2);
-  gfx_->setCursor(12, 101);
-  gfx_->print(password);
-  gfx_->setTextSize(1);
-  gfx_->setTextColor(kMuted);
-  gfx_->setCursor(12, 136);
-  gfx_->println("Open 192.168.4.1 to configure Wi-Fi");
-  gfx_->setCursor(12, 150);
-  gfx_->println("and the desktop Bridge host.");
-}
-
 void DisplayUi::showConnection(const String& message) {
-  state_.status = Status::kIdle;
+  state_ = AgentState{};
   state_.message = message;
+  state_.received_at_ms = millis();
   dirty_ = true;
   drawScreen(millis());
 }

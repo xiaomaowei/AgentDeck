@@ -1,26 +1,27 @@
-# Device and Bridge Configuration
+# USB Device and Bridge Configuration
 
-## Device provisioning
+## Device connection
 
-On first boot, the device starts a password-protected captive portal. Its SSID and generated per-device password are shown on the LCD. Configure:
+AgentDeck uses the T-Display-S3 native USB CDC port for runtime communication. Keep a data-capable USB-C cable attached after flashing; no Wi-Fi provisioning is required.
 
-- Wi-Fi SSID and password
-- Bridge host: the Windows computer's private LAN IPv4 address or resolvable hostname
-- Bridge port: `8765` by default
+The Bridge automatically selects a device with USB VID `303A` and PID `1001`. To select a port explicitly:
 
-WiFiManager stores network credentials in ESP32 non-volatile storage. AgentDeck stores only the Bridge host and port in its own Preferences namespace.
+```powershell
+$env:AGENTDECK_SERIAL_PORT = "COM3"
+agentdeck-bridge
+```
 
-Hold both buttons during boot to reopen the portal. This does not call `resetSettings()` and therefore does not erase saved Wi-Fi credentials.
+Only one process can own a COM port at a time. Close PlatformIO Serial Monitor before starting the Bridge.
 
 ## Bridge environment
 
 Copy values from `.env.example` into your process environment; the Bridge does not automatically read `.env` files.
 
 ```powershell
-$env:AGENTDECK_HOST = "0.0.0.0"
+$env:AGENTDECK_HOST = "127.0.0.1"
 $env:AGENTDECK_PORT = "8765"
 $env:AGENTDECK_APPROVAL_TIMEOUT = "300"
 agentdeck-bridge
 ```
 
-Use only on a trusted private network in v0.1. There is no transport authentication or TLS yet.
+The HTTP listener receives local Codex hooks. Keep it on `127.0.0.1`; the ESP32 does not connect to this port.

@@ -7,35 +7,39 @@
 namespace agentdeck {
 namespace {
 
-constexpr uint32_t kMaxReconnectDelayMs = 30000;
+constexpr size_t kMaxMessageSize = 2048;
 
 }  // namespace
 
-void BridgeClient::begin(const String& host, uint16_t port, StateCallback callback) {
-  host_ = host;
-  port_ = port;
+void BridgeClient::begin(StateCallback callback) {
   callback_ = std::move(callback);
   initialized_ = true;
-  socket_.onMessage([this](const websockets::WebsocketsMessage& message) {
-    handleMessage(message);
-  });
-  socket_.onEvent([this](websockets::WebsocketsEvent event, String) {
-    if (event == websockets::WebsocketsEvent::ConnectionOpened) {
-      connected_ = true;
-      reconnect_delay_ms_ = 1000;
-    } else if (event == websockets::WebsocketsEvent::ConnectionClosed) {
-      connected_ = false;
-    }
-  });
-  connect(millis());
 }
 
-void BridgeClient::tick(uint32_t now_ms) {
+void BridgeClient::tick(uint32_t) {
   if (!initialized_) return;
-  if (connected_) {
-    socket_.poll();
-  } else if (static_cast<int32_t>(now_ms - next_reconnect_ms_) >= 0) {
-    connect(now_ms);
+
+  const bool usb_connected = static_cast<bool>(Serial);
+  if (usb_connected != connected_) {
+    connected_ = usb_connected;
+    input_buffer_.clear();
+    if (connected_) sendPing();
+    return;
+  }
+  if (!connected_) return;
+
+  while (Serial.available()) {
+    const char value = static_cast<char>(Serial.read());
+    if (value == '\n') {
+      if (!input_buffer_.isEmpty()) handleMessage(input_buffer_);
+      input_buffer_.clear();
+    } else if (value != '\r') {
+      if (input_buffer_.length() < kMaxMessageSize) {
+        input_buffer_ += value;
+      } else {
+        input_buffer_.clear();
+      }
+    }
   }
 }
 
@@ -49,25 +53,39 @@ bool BridgeClient::sendAction(const char* action, const String& target_id) {
   JsonObject payload = document.createNestedObject("payload");
   payload["action"] = action;
   payload["target_id"] = target_id.isEmpty() ? nullptr : target_id.c_str();
-  String output;
-  serializeJson(document, output);
-  return socket_.send(output);
+  serializeJson(document, Serial);
+  Serial.write('\n');
+  return true;
 }
 
-void BridgeClient::connect(uint32_t now_ms) {
-  connected_ = socket_.connect(host_, port_, "/ws/device");
-  if (!connected_) {
-    next_reconnect_ms_ = now_ms + reconnect_delay_ms_;
-    reconnect_delay_ms_ = min(reconnect_delay_ms_ * 2, kMaxReconnectDelayMs);
-  }
+void BridgeClient::sendPing() {
+  StaticJsonDocument<192> document;
+  document["version"] = "1.0";
+  document["type"] = "ping";
+  document["id"] = "esp32-" + String(millis());
+  document["timestamp"] = nullptr;
+  document.createNestedObject("payload");
+  serializeJson(document, Serial);
+  Serial.write('\n');
 }
 
-void BridgeClient::handleMessage(const websockets::WebsocketsMessage& message) {
+void BridgeClient::handleMessage(const String& message) {
   StaticJsonDocument<1024> document;
-  if (deserializeJson(document, message.data()) != DeserializationError::Ok ||
-      document["version"] != "1.0" || document["type"] != "state") {
+  if (deserializeJson(document, message) != DeserializationError::Ok ||
+      document["version"] != "1.0") {
     return;
   }
+  if (document["type"] == "ping") {
+    document["type"] = "pong";
+    document["id"] = "esp32-" + String(millis());
+    document["timestamp"] = nullptr;
+    document["payload"].to<JsonObject>();
+    serializeJson(document, Serial);
+    Serial.write('\n');
+    return;
+  }
+  if (document["type"] != "state") return;
+
   JsonObject payload = document["payload"];
   AgentState state;
   state.agent = payload["agent"] | "unknown";

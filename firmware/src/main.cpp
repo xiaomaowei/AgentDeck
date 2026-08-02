@@ -3,18 +3,16 @@
 #include "agent_state.hpp"
 #include "board_config.hpp"
 #include "bridge_client.hpp"
-#include "device_config.hpp"
 #include "display_ui.hpp"
 
 namespace {
 
 constexpr uint32_t kDebounceMs = 45;
-constexpr uint32_t kPortalHoldMs = 1500;
 
 agentdeck::DisplayUi display;
-agentdeck::DeviceConfig config;
 agentdeck::BridgeClient bridge;
 agentdeck::AgentState current_state;
+bool was_connected = false;
 
 struct Button {
   explicit Button(uint8_t button_pin) : pin(button_pin) {}
@@ -61,18 +59,8 @@ void setup() {
   pinMode(agentdeck::board::kLeftButton, INPUT_PULLUP);
   pinMode(agentdeck::board::kRightButton, INPUT_PULLUP);
   display.begin();
-
-  const bool force_portal = digitalRead(agentdeck::board::kLeftButton) == LOW &&
-                            digitalRead(agentdeck::board::kRightButton) == LOW;
-  if (force_portal) delay(kPortalHoldMs);
-  display.showProvisioning(config.setupSsid(), config.setupPassword());
-  if (!config.connect(force_portal)) {
-    display.showConnection("Wi-Fi setup timed out. Restart to retry.");
-    return;
-  }
-
-  display.showConnection("Connecting to desktop bridge");
-  bridge.begin(config.bridgeHost(), config.bridgePort(), [](const agentdeck::AgentState& state) {
+  display.showConnection("Waiting for USB bridge");
+  bridge.begin([](const agentdeck::AgentState& state) {
     current_state = state;
     display.setState(state);
   });
@@ -81,6 +69,11 @@ void setup() {
 void loop() {
   const uint32_t now_ms = millis();
   bridge.tick(now_ms);
+  if (bridge.connected() != was_connected) {
+    was_connected = bridge.connected();
+    display.showConnection(was_connected ? "USB connected. Waiting for Codex"
+                                         : "Waiting for USB bridge");
+  }
   handleButtons(now_ms);
   display.tick(now_ms);
   delay(5);

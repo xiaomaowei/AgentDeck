@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xiaomaowei/AgentDeck/protocol/agentdeck-v1.schema.json",
-  "title": "AgentDeck WebSocket Protocol v1",
+  "title": "AgentDeck Protocol v1",
   "oneOf": [
     { "$ref": "#/$defs/stateEnvelope" },
     { "$ref": "#/$defs/actionEnvelope" },

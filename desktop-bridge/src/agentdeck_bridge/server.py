@@ -1,27 +1,27 @@
-"""HTTP hook receiver and WebSocket server for AgentDeck devices."""
+"""Local HTTP hook receiver and USB device service."""
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from dataclasses import dataclass
 from typing import Any
 
-from aiohttp import WSMsgType, web
+from aiohttp import web
 
 from .adapters import AgentAdapter, CodexAdapter
 from .models import AgentStatus, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
-
-LOGGER = logging.getLogger(__name__)
+from .usb_serial import UsbSerialSettings, UsbSerialTransport
 
 
 @dataclass(frozen=True, slots=True)
 class BridgeSettings:
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8765
     approval_timeout: float = 300.0
+    serial_port: str | None = None
+    serial_baud: int = 115200
 
 
 class BridgeService:
@@ -30,7 +30,11 @@ class BridgeService:
         self.store = StateStore()
         self.approvals = ApprovalBroker()
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
-        self.sockets: set[web.WebSocketResponse] = set()
+        self.usb = UsbSerialTransport(
+            self._handle_usb_message,
+            self._usb_connected,
+            UsbSerialSettings(port=self.settings.serial_port, baud=self.settings.serial_baud),
+        )
 
     def create_app(self) -> web.Application:
         app = web.Application(client_max_size=64 * 1024)
@@ -39,13 +43,24 @@ class BridgeService:
             [
                 web.get("/health", self.health),
                 web.post("/api/v1/hooks/{agent}", self.receive_hook),
-                web.get("/ws/device", self.device_socket),
             ]
         )
+        app.cleanup_ctx.append(self._usb_context)
         return app
 
     async def health(self, request: web.Request) -> web.Response:
-        return web.json_response({"status": "ok", "devices": len(self.sockets)})
+        return web.json_response(
+            {
+                "status": "ok",
+                "devices": int(self.usb.connected),
+                "serial_port": self.usb.port,
+            }
+        )
+
+    async def _usb_context(self, app: web.Application):
+        await self.usb.start()
+        yield
+        await self.usb.stop()
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -90,30 +105,25 @@ class BridgeService:
         await self.broadcast_current()
         return web.json_response(adapter.action_response(action))
 
-    async def device_socket(self, request: web.Request) -> web.WebSocketResponse:
-        socket = web.WebSocketResponse(heartbeat=20, receive_timeout=70, max_msg_size=16 * 1024)
-        await socket.prepare(request)
-        self.sockets.add(socket)
-        try:
-            current = await self.store.current()
-            if current is not None:
-                await socket.send_json(state_message(current))
-            async for message in socket:
-                if message.type is WSMsgType.TEXT:
-                    await self._handle_device_message(socket, message.json())
-                elif message.type is WSMsgType.ERROR:
-                    LOGGER.warning("Device socket error: %s", socket.exception())
-        except (ValueError, TypeError) as exc:
-            await socket.send_json(error_message("invalid_json", str(exc)))
-        finally:
-            self.sockets.discard(socket)
-        return socket
+    async def _handle_usb_message(self, data: dict[str, Any]) -> None:
+        if data.get("version") == "1.0":
+            if data.get("type") == "ping":
+                await self.usb.send_json(envelope("pong", {}))
+                await self.broadcast_current()
+                return
+            if data.get("type") == "pong":
+                return
+        await self._handle_device_message(data)
 
-    async def _handle_device_message(self, socket: web.WebSocketResponse, data: Any) -> None:
+    async def _usb_connected(self) -> None:
+        await self.usb.send_json(envelope("ping", {}))
+        await self.broadcast_current()
+
+    async def _handle_device_message(self, data: Any) -> None:
         try:
             action, target_id = parse_action(data)
         except ProtocolError as exc:
-            await socket.send_json(error_message("invalid_action", str(exc)))
+            await self.usb.send_json(error_message("invalid_action", str(exc)))
             return
 
         accepted = True
@@ -123,7 +133,7 @@ class BridgeService:
             await self.store.clear_current()
         else:
             accepted = self.approvals.resolve(target_id, action)
-        await socket.send_json(
+        await self.usb.send_json(
             envelope("action_result", {"accepted": accepted, "action": action.value})
         )
         await self.broadcast_current()
@@ -132,14 +142,7 @@ class BridgeService:
         state = await self.store.current()
         if state is None:
             return
-        message = state_message(state)
-        closed: list[web.WebSocketResponse] = []
-        for socket in self.sockets:
-            try:
-                await socket.send_json(message)
-            except ConnectionError:
-                closed.append(socket)
-        self.sockets.difference_update(closed)
+        await self.usb.send_json(state_message(state))
 
 
 def create_app(settings: BridgeSettings | None = None) -> web.Application:
