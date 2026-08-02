@@ -18,4 +18,3 @@ struct AgentState {
 };
 
 }  // namespace agentdeck
-

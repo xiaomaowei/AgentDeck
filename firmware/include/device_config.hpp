@@ -23,4 +23,3 @@ class DeviceConfig {
 };
 
 }  // namespace agentdeck
-

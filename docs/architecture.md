@@ -30,4 +30,3 @@ State is intentionally in memory for v0.1. Restarting the bridge resets the dash
 ## Security boundary
 
 The MVP is designed for a trusted private LAN. It has no authentication or TLS, so do not expose port 8765 to the public internet. Provider hooks fail open when the bridge is unavailable; this preserves Codex availability but means AgentDeck is not an enforcement control.
-

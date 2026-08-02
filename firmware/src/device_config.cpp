@@ -73,4 +73,3 @@ void DeviceConfig::save(const char* host, const char* port) {
 }
 
 }  // namespace agentdeck
-

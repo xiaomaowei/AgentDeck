@@ -179,4 +179,3 @@ const char* DisplayUi::statusLabel(Status status) {
 }
 
 }  // namespace agentdeck
-

@@ -30,4 +30,3 @@ constexpr int16_t kColumnOffset = 35;
 constexpr uint8_t kLandscapeRotation = 1;
 
 }  // namespace agentdeck::board
-
