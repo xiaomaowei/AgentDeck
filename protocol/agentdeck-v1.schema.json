@@ -5,6 +5,7 @@
   "oneOf": [
     { "$ref": "#/$defs/stateEnvelope" },
     { "$ref": "#/$defs/actionEnvelope" },
+    { "$ref": "#/$defs/actionResultEnvelope" },
     { "$ref": "#/$defs/errorEnvelope" },
     { "$ref": "#/$defs/pingEnvelope" }
   ],
@@ -69,6 +70,25 @@
               "properties": {
                 "action": { "enum": ["next", "clear", "approve", "reject"] },
                 "target_id": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "actionResultEnvelope": {
+      "allOf": [
+        { "$ref": "#/$defs/envelope" },
+        {
+          "properties": {
+            "type": { "const": "action_result" },
+            "payload": {
+              "type": "object",
+              "required": ["accepted", "action"],
+              "properties": {
+                "accepted": { "type": "boolean" },
+                "action": { "enum": ["next", "clear", "approve", "reject"] }
               },
               "additionalProperties": false
             }

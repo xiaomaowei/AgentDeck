@@ -17,10 +17,8 @@ class CodexAdapter(AgentAdapter):
     def translate(self, event: dict[str, Any]) -> HookUpdate:
         event_name = str(event.get("hook_event_name", "Unknown"))
         session_id = str(event.get("session_id", "unknown"))
-        turn_id = str(event.get("turn_id", "turn"))
         status, message = self._status_and_message(event_name, event)
         waiting = event_name == "PermissionRequest"
-        target_id = f"codex:{session_id}:{turn_id}:permission" if waiting else None
 
         state = AgentState(
             agent=self.name,
@@ -31,8 +29,10 @@ class CodexAdapter(AgentAdapter):
             started_at=datetime.now(UTC),
             requires_action=waiting,
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
-            target_id=target_id,
+            target_id=None,
         )
+        if waiting:
+            state.target_id = f"approval_{state.id}"
         return HookUpdate(state=state, waits_for_action=waiting)
 
     def action_response(self, action: DeviceAction) -> dict[str, Any]:

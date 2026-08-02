@@ -36,7 +36,7 @@ def main() -> None:
         if not isinstance(parsed, dict):
             raise ValueError("hook input must be an object")
         response = forward(raw)
-        if response and response.strip() not in {b"{}", b"null"}:
+        if response and response.strip() != b"null":
             sys.stdout.buffer.write(response)
     except (ValueError, json.JSONDecodeError, HTTPError, URLError, TimeoutError, OSError) as exc:
         print(f"AgentDeck hook unavailable: {exc}", file=sys.stderr)
