@@ -6,6 +6,8 @@ AgentDeck turns a [LILYGO T-Display-S3](https://wiki.lilygo.cc/zh/products/t-dis
 
 This repository contains a working MVP for Codex while keeping the device and core bridge independent from Codex-specific event shapes.
 
+Current release: **v0.1.0** — see the [MVP delivery summary](docs/releases/v0.1.0.md).
+
 ## Architecture
 
 ```mermaid
