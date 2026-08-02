@@ -58,6 +58,77 @@ The official board documentation specifies an ST7789V 1.9-inch LCD, 170×320 res
 
 References: [LILYGO Wiki](https://wiki.lilygo.cc/zh/products/t-display-series/t-display-s3/) · [Official examples](https://github.com/Xinyuan-LilyGO/T-Display-S3)
 
+## Continue development on another computer
+
+If you move this project to another Windows computer, clone the repository and
+create a new Codex project from the cloned folder. Machine-specific credentials,
+virtual environments, and local hook configuration must be created again on that
+computer; they are intentionally not stored in Git.
+
+### Required software
+
+- Git
+- Python 3.13 or newer
+- Codex Desktop or Codex CLI, logged in separately on that computer
+
+Only install the following if you will work with the ESP32 firmware:
+
+- Visual Studio Code with the PlatformIO extension, or PlatformIO Core
+- LILYGO T-Display-S3 and a USB-C data cable
+
+### First-time setup
+
+```powershell
+git clone <your repository URL>
+cd AgentDeck
+
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".\desktop-bridge[dev]"
+```
+
+Start the Bridge:
+
+```powershell
+agentdeck-bridge
+```
+
+Verify that it is running:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+```
+
+### Enable Codex Hooks
+
+Run this once in the repository on the new computer:
+
+```powershell
+Copy-Item .\.codex\hooks.example.json .\.codex\hooks.json
+```
+
+Open the repository as a new Codex project/conversation. If using Codex CLI,
+run `codex`, then enter `/hooks` and trust the commands in this repository.
+The current Codex Desktop App menu may not expose `/hooks`; in that case, trust
+the hooks once through the CLI before opening the project in the Desktop App.
+
+### Firmware development
+
+If PlatformIO is installed, build and upload the firmware with:
+
+```powershell
+cd firmware
+pio run
+pio run --target upload
+```
+
+PlatformIO reads `firmware/platformio.ini` and downloads the required ESP32
+platform and libraries automatically.
+
+Do not copy `.venv`, `.env`, `.codex/hooks.json`, `.pio`, or Codex login tokens
+from another computer. Recreate local configuration and sign in separately.
+
 ## Install and start the Bridge
 
 PowerShell:
