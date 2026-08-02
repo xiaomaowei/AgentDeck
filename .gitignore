@@ -20,6 +20,7 @@ venv/
 !.env.example
 desktop-bridge/config.toml
 firmware/include/secrets.h
+.codex/hooks.json
 
 # Editors and operating systems
 .idea/

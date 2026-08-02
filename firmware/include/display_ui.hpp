@@ -25,6 +25,7 @@ class DisplayUi {
   Arduino_DataBus* bus_;
   Arduino_GFX* gfx_;
   AgentState state_;
+  bool connection_screen_ = true;
   bool dirty_ = true;
   uint32_t last_second_ = 0;
   uint32_t last_animation_ = 0;
