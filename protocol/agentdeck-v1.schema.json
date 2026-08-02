@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xiaomaowei/AgentDeck/protocol/agentdeck-v1.schema.json",
+  "title": "AgentDeck WebSocket Protocol v1",
+  "oneOf": [
+    { "$ref": "#/$defs/stateEnvelope" },
+    { "$ref": "#/$defs/actionEnvelope" },
+    { "$ref": "#/$defs/errorEnvelope" },
+    { "$ref": "#/$defs/pingEnvelope" }
+  ],
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": ["version", "type", "id", "timestamp", "payload"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "type": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "payload": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "stateEnvelope": {
+      "allOf": [
+        { "$ref": "#/$defs/envelope" },
+        {
+          "properties": {
+            "type": { "const": "state" },
+            "payload": { "$ref": "#/$defs/statePayload" }
+          }
+        }
+      ]
+    },
+    "statePayload": {
+      "type": "object",
+      "required": ["agent", "project", "status", "message", "elapsed", "requires_action", "actions"],
+      "properties": {
+        "agent": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "project": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "enum": ["idle", "working", "waiting", "completed", "error"] },
+        "message": { "type": "string", "maxLength": 256 },
+        "elapsed": { "type": "integer", "minimum": 0 },
+        "requires_action": { "type": "boolean" },
+        "actions": {
+          "type": "array",
+          "items": { "enum": ["approve", "reject"] },
+          "uniqueItems": true,
+          "maxItems": 2
+        },
+        "target_id": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "actionEnvelope": {
+      "allOf": [
+        { "$ref": "#/$defs/envelope" },
+        {
+          "properties": {
+            "type": { "const": "action" },
+            "payload": {
+              "type": "object",
+              "required": ["action"],
+              "properties": {
+                "action": { "enum": ["next", "clear", "approve", "reject"] },
+                "target_id": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "errorEnvelope": {
+      "allOf": [
+        { "$ref": "#/$defs/envelope" },
+        {
+          "properties": {
+            "type": { "const": "error" },
+            "payload": {
+              "type": "object",
+              "required": ["code", "message"],
+              "properties": {
+                "code": { "type": "string" },
+                "message": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "pingEnvelope": {
+      "allOf": [
+        { "$ref": "#/$defs/envelope" },
+        { "properties": { "type": { "enum": ["ping", "pong"] } } }
+      ]
+    }
+  }
+}
+
