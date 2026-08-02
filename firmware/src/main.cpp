@@ -8,6 +8,7 @@
 namespace {
 
 constexpr uint32_t kDebounceMs = 45;
+constexpr size_t kUsbRxBufferSize = 2048;
 
 agentdeck::DisplayUi display;
 agentdeck::BridgeClient bridge;
@@ -55,6 +56,7 @@ void handleButtons(uint32_t now_ms) {
 }  // namespace
 
 void setup() {
+  Serial.setRxBufferSize(kUsbRxBufferSize);
   Serial.begin(115200);
   pinMode(agentdeck::board::kLeftButton, INPUT_PULLUP);
   pinMode(agentdeck::board::kRightButton, INPUT_PULLUP);

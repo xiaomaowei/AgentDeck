@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Arduino_GFX_Library.h>
+#include <LovyanGFX.hpp>
 
 #include "agent_state.hpp"
 
@@ -22,8 +22,7 @@ class DisplayUi {
   uint16_t statusColor() const;
   static const char* statusLabel(Status status);
 
-  Arduino_DataBus* bus_;
-  Arduino_GFX* gfx_;
+  lgfx::LGFX_Device* gfx_;
   AgentState state_;
   bool connection_screen_ = true;
   bool dirty_ = true;

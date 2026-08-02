@@ -121,6 +121,11 @@ class UsbSerialTransport:
             timeout=0.25,
             write_timeout=1,
         )
+        # ESP32-S3 USB Serial/JTAG treats asserted control lines as a reset request.
+        connection.dtr = False
+        connection.rts = False
+        # Changing the control lines restarts the board; do not write during boot.
+        await asyncio.sleep(4.0)
         self._serial = connection
         self.port = port
         LOGGER.info("AgentDeck USB connected on %s", port)

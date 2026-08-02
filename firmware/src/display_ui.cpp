@@ -18,25 +18,69 @@ constexpr uint16_t kCompleted = 0x3666;
 constexpr uint16_t kError = 0xF986;
 constexpr uint32_t kAnimationIntervalMs = 120;
 
+class DisplayDevice : public lgfx::LGFX_Device {
+ public:
+  DisplayDevice() {
+    auto bus_config = bus_.config();
+    bus_config.freq_write = 20000000;
+    bus_config.pin_wr = board::kLcdWrite;
+    bus_config.pin_rd = board::kLcdRead;
+    bus_config.pin_rs = board::kLcdDataCommand;
+    bus_config.pin_d0 = board::kLcdData0;
+    bus_config.pin_d1 = board::kLcdData1;
+    bus_config.pin_d2 = board::kLcdData2;
+    bus_config.pin_d3 = board::kLcdData3;
+    bus_config.pin_d4 = board::kLcdData4;
+    bus_config.pin_d5 = board::kLcdData5;
+    bus_config.pin_d6 = board::kLcdData6;
+    bus_config.pin_d7 = board::kLcdData7;
+    bus_.config(bus_config);
+    panel_.setBus(&bus_);
+
+    auto panel_config = panel_.config();
+    panel_config.pin_cs = board::kLcdChipSelect;
+    panel_config.pin_rst = board::kLcdReset;
+    panel_config.pin_busy = -1;
+    panel_config.memory_width = 240;
+    panel_config.memory_height = 320;
+    panel_config.panel_width = board::kPanelWidth;
+    panel_config.panel_height = board::kPanelHeight;
+    panel_config.offset_x = board::kColumnOffset;
+    panel_config.offset_y = 0;
+    panel_config.readable = false;
+    panel_config.invert = true;
+    panel_config.rgb_order = false;
+    panel_config.dlen_16bit = false;
+    panel_config.bus_shared = false;
+    panel_.config(panel_config);
+    setPanel(&panel_);
+  }
+
+ private:
+  lgfx::Bus_Parallel8 bus_;
+  lgfx::Panel_ST7789 panel_;
+};
+
+size_t utf8CharacterLength(uint8_t lead_byte) {
+  if ((lead_byte & 0x80) == 0) return 1;
+  if ((lead_byte & 0xE0) == 0xC0) return 2;
+  if ((lead_byte & 0xF0) == 0xE0) return 3;
+  if ((lead_byte & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+
 }  // namespace
 
-DisplayUi::DisplayUi() {
-  bus_ = new Arduino_ESP32PAR8Q(
-      board::kLcdDataCommand, board::kLcdChipSelect, board::kLcdWrite, board::kLcdRead,
-      board::kLcdData0, board::kLcdData1, board::kLcdData2, board::kLcdData3,
-      board::kLcdData4, board::kLcdData5, board::kLcdData6, board::kLcdData7);
-  gfx_ = new Arduino_ST7789(bus_, board::kLcdReset, 0, true, board::kPanelWidth,
-                            board::kPanelHeight, board::kColumnOffset, 0,
-                            board::kColumnOffset, 0);
-}
+DisplayUi::DisplayUi() : gfx_(new DisplayDevice()) {}
 
 void DisplayUi::begin() {
   pinMode(board::kLcdPower, OUTPUT);
   digitalWrite(board::kLcdPower, HIGH);
   pinMode(board::kLcdBacklight, OUTPUT);
   digitalWrite(board::kLcdBacklight, HIGH);
-  gfx_->begin();
+  gfx_->init();
   gfx_->setRotation(board::kLandscapeRotation);
+  gfx_->setTextWrap(false);
   gfx_->fillScreen(kBackground);
 }
 
@@ -74,17 +118,17 @@ void DisplayUi::tick(uint32_t now_ms) {
 void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->fillScreen(kBackground);
   gfx_->fillRoundRect(8, 8, 304, 42, 8, kPanel);
-  gfx_->setTextSize(1);
+  gfx_->setFont(&fonts::efontTW_12);
   gfx_->setTextColor(kWorking);
   gfx_->setCursor(18, 14);
   gfx_->print(state_.agent.substring(0, 38));
-  gfx_->setTextSize(2);
+  gfx_->setFont(&fonts::efontTW_16);
   gfx_->setTextColor(kWhite);
   gfx_->setCursor(18, 24);
   gfx_->print(state_.project.substring(0, 24));
 
   drawStatusIcon(now_ms);
-  gfx_->setTextSize(2);
+  gfx_->setFont(&fonts::efontTW_16);
   gfx_->setTextColor(statusColor());
   gfx_->setCursor(46, 58);
   gfx_->print(statusLabel(state_.status));
@@ -95,7 +139,7 @@ void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
   gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
   gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(1);
+  gfx_->setFont(&fonts::efontTW_12);
   gfx_->setCursor(state_.requires_action ? 55 : 49, 147);
   gfx_->print(state_.requires_action ? "BOTTOM OK" : "BOTTOM NEXT");
   gfx_->setCursor(state_.requires_action ? 220 : 211, 147);
@@ -113,7 +157,7 @@ void DisplayUi::drawElapsed(uint32_t now_ms) {
            static_cast<unsigned long>(hours), minutes, seconds);
   gfx_->fillRect(202, 56, 110, 20, kBackground);
   gfx_->setTextColor(kMuted);
-  gfx_->setTextSize(2);
+  gfx_->setFont(&fonts::efontTW_16);
   gfx_->setCursor(206, 58);
   gfx_->print(time_text);
 }
@@ -126,20 +170,32 @@ void DisplayUi::drawStatusIcon(uint32_t now_ms) {
 }
 
 void DisplayUi::drawWrappedMessage(const String& message) {
-  const size_t chars_per_line = connection_screen_ ? 47 : 24;
+  constexpr int32_t kMessageWidth = 284;
   const uint8_t max_lines = 2;
   gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(connection_screen_ ? 1 : 2);
-  String remaining = message;
-  for (uint8_t line = 0; line < max_lines && !remaining.isEmpty(); ++line) {
-    size_t split = std::min(chars_per_line, remaining.length());
-    if (split < remaining.length()) {
-      const int space = remaining.substring(0, split + 1).lastIndexOf(' ');
-      if (space > static_cast<int>(chars_per_line / 2)) split = static_cast<size_t>(space);
+  gfx_->setFont(connection_screen_ ? &fonts::efontTW_12 : &fonts::efontTW_16);
+
+  String current_line;
+  uint8_t line = 0;
+  for (size_t index = 0; index < message.length() && line < max_lines;) {
+    const size_t char_length =
+        std::min(utf8CharacterLength(static_cast<uint8_t>(message[index])),
+                 message.length() - index);
+    const String character = message.substring(index, index + char_length);
+    const String candidate = current_line + character;
+    if (!current_line.isEmpty() && gfx_->textWidth(candidate) > kMessageWidth) {
+      gfx_->setCursor(18, 85 + line * (connection_screen_ ? 14 : 20));
+      gfx_->print(current_line);
+      current_line = character;
+      ++line;
+    } else {
+      current_line = candidate;
     }
+    index += char_length;
+  }
+  if (!current_line.isEmpty() && line < max_lines) {
     gfx_->setCursor(18, 85 + line * (connection_screen_ ? 14 : 20));
-    gfx_->print(remaining.substring(0, split));
-    remaining = remaining.substring(std::min(split + 1, remaining.length()));
+    gfx_->print(current_line);
   }
 }
 
