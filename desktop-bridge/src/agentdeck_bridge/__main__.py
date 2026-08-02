@@ -1,0 +1,24 @@
+"""Command-line entry point for the AgentDeck bridge."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+from aiohttp import web
+
+from .server import BridgeSettings, create_app
+
+
+def main() -> None:
+    logging.basicConfig(level=os.environ.get("AGENTDECK_LOG_LEVEL", "INFO"))
+    settings = BridgeSettings(
+        host=os.environ.get("AGENTDECK_HOST", "0.0.0.0"),
+        port=int(os.environ.get("AGENTDECK_PORT", "8765")),
+        approval_timeout=float(os.environ.get("AGENTDECK_APPROVAL_TIMEOUT", "300")),
+    )
+    web.run_app(create_app(settings), host=settings.host, port=settings.port)
+
+
+if __name__ == "__main__":
+    main()
