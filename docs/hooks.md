@@ -2,6 +2,19 @@
 
 AgentDeck uses Codex's official command lifecycle Hooks. Each handler receives JSON on `stdin`; `agentdeck-hook` forwards that object to `POST /api/v1/hooks/codex` and writes the Bridge response to `stdout`.
 
+## Review and trust
+
+The current Windows Desktop App command menu may not expose `/hooks`. Review and trust the
+project hook definitions once from the Codex CLI instead:
+
+```powershell
+cd C:\Users\Denis_Wei\Documents\prog\AgentDesk
+codex
+# Then enter: /hooks
+```
+
+After trusting the definitions, start a new Desktop App conversation in this repository.
+
 ## Event mapping
 
 | Codex event | AgentDeck status | Message source |
@@ -28,7 +41,7 @@ AgentDeck uses Codex's official command lifecycle Hooks. Each handler receives J
 - Codex Hooks cover local function tools but not hosted tools such as Web Search, and specialized paths can opt out.
 - `PermissionRequest` only fires for operations that Codex would otherwise ask to approve.
 - Multiple matching permission hooks may run; any `deny` decision wins.
-- Project hooks run only for trusted repositories and changed command definitions must be trusted again with `/hooks`.
+- Project hooks run only for trusted repositories and changed command definitions must be trusted again with `/hooks` in the Codex CLI.
 - `SessionEnd` can be delayed until an open conversation closes or becomes idle.
 - AgentDeck does not parse Codex transcript files because their format is explicitly not a stable Hook interface.
 - The MVP's approval wait is held by one HTTP request; a production deployment should add durable correlation before scaling to multiple Bridge processes.

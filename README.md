@@ -98,7 +98,17 @@ The integration uses official Codex lifecycle Hooks—not process polling, OCR, 
 Copy-Item .\.codex\hooks.example.json .\.codex\hooks.json
 ```
 
-Restart Codex in this trusted repository, run `/hooks`, review the command definitions, and trust them. The example forwards `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, and `Stop` events.
+Review and trust the commands once with the Codex CLI in this trusted repository:
+
+```powershell
+codex
+# Then enter: /hooks
+```
+
+The current Windows Desktop App command menu may not expose `/hooks`. After trusting the
+commands in the CLI, open a new Desktop App conversation in this repository. The example
+forwards `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`,
+`PostToolUse`, and `Stop` events.
 
 `PermissionRequest` is synchronous: AgentDeck waits for the ESP32 Approve/Reject button and returns Codex's documented `allow`/`deny` response. If the bridge is offline or the request times out, the hook exits without blocking Codex and its normal approval UI remains available.
 
