@@ -1,0 +1,93 @@
+{
+  "description": "Forward Codex lifecycle events to the local AgentDeck bridge.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 315,
+            "statusMessage": "Waiting for AgentDeck approval"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m agentdeck_bridge.hook",
+            "commandWindows": "powershell -NoProfile -Command '$root = git rev-parse --show-toplevel; & \"$root\\.venv\\Scripts\\python.exe\" -m agentdeck_bridge.hook'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

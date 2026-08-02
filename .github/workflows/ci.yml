@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: desktop-bridge/pyproject.toml
+      - run: python -m pip install -e './desktop-bridge[dev]'
+      - run: python -m pytest desktop-bridge/tests
+      - run: ruff check desktop-bridge
+      - run: ruff format --check desktop-bridge
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install platformio==6.1.19
+      - run: pio run -d firmware
