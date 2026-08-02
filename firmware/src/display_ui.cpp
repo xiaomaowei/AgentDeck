@@ -70,32 +70,33 @@ void DisplayUi::tick(uint32_t now_ms) {
 
 void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->fillScreen(kBackground);
-  gfx_->fillRoundRect(8, 8, 304, 34, 8, kPanel);
-  gfx_->setTextSize(1);
+  gfx_->fillRoundRect(8, 8, 304, 38, 8, kPanel);
+  gfx_->setTextSize(2);
   gfx_->setTextColor(kWorking);
-  gfx_->setCursor(18, 16);
-  gfx_->print(state_.agent);
+  gfx_->setCursor(18, 12);
+  gfx_->print(state_.agent.substring(0, 20));
+  gfx_->setTextSize(1);
   gfx_->setTextColor(kWhite);
-  gfx_->setCursor(18, 28);
-  gfx_->print(state_.project.substring(0, 38));
+  gfx_->setCursor(18, 34);
+  gfx_->print(state_.project.substring(0, 46));
 
   drawStatusIcon(now_ms);
   gfx_->setTextSize(2);
   gfx_->setTextColor(statusColor());
-  gfx_->setCursor(46, 53);
+  gfx_->setCursor(46, 54);
   gfx_->print(statusLabel(state_.status));
   drawWrappedMessage(state_.message);
 
   drawElapsed(now_ms);
 
-  gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
-  gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
+  gfx_->fillRoundRect(8, 133, 148, 33, 6, kPanel);
+  gfx_->fillRoundRect(164, 133, 148, 33, 6, kPanel);
   gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(1);
-  gfx_->setCursor(37, 147);
-  gfx_->print(state_.requires_action ? "BOTTOM: Approve" : "BOTTOM: Project");
-  gfx_->setCursor(state_.requires_action ? 205 : 208, 147);
-  gfx_->print(state_.requires_action ? "TOP: Reject" : "TOP: Clear");
+  gfx_->setTextSize(2);
+  gfx_->setCursor(state_.requires_action ? 28 : 16, 142);
+  gfx_->print(state_.requires_action ? "BOTTOM OK" : "BOTTOM NEXT");
+  gfx_->setCursor(state_.requires_action ? 200 : 184, 142);
+  gfx_->print(state_.requires_action ? "TOP NO" : "TOP CLEAR");
   dirty_ = false;
 }
 
@@ -107,10 +108,10 @@ void DisplayUi::drawElapsed(uint32_t now_ms) {
   char time_text[16];
   snprintf(time_text, sizeof(time_text), "%02lu:%02u:%02u",
            static_cast<unsigned long>(hours), minutes, seconds);
-  gfx_->fillRect(240, 52, 70, 18, kBackground);
+  gfx_->fillRect(202, 52, 110, 20, kBackground);
   gfx_->setTextColor(kMuted);
-  gfx_->setTextSize(1);
-  gfx_->setCursor(244, 58);
+  gfx_->setTextSize(2);
+  gfx_->setCursor(206, 54);
   gfx_->print(time_text);
 }
 
@@ -122,18 +123,18 @@ void DisplayUi::drawStatusIcon(uint32_t now_ms) {
 }
 
 void DisplayUi::drawWrappedMessage(const String& message) {
-  constexpr size_t kCharsPerLine = 47;
-  constexpr uint8_t kMaxLines = 3;
+  constexpr size_t kCharsPerLine = 24;
+  constexpr uint8_t kMaxLines = 2;
   gfx_->setTextColor(kWhite);
-  gfx_->setTextSize(1);
+  gfx_->setTextSize(2);
   String remaining = message;
   for (uint8_t line = 0; line < kMaxLines && !remaining.isEmpty(); ++line) {
     size_t split = std::min(kCharsPerLine, remaining.length());
     if (split < remaining.length()) {
       const int space = remaining.substring(0, split + 1).lastIndexOf(' ');
-      if (space > 20) split = static_cast<size_t>(space);
+      if (space > 10) split = static_cast<size_t>(space);
     }
-    gfx_->setCursor(18, 84 + line * 14);
+    gfx_->setCursor(18, 82 + line * 20);
     gfx_->print(remaining.substring(0, split));
     remaining = remaining.substring(std::min(split + 1, remaining.length()));
   }
