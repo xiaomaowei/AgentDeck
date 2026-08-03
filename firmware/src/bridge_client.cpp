@@ -90,12 +90,16 @@ void BridgeClient::handleMessage(const String& message) {
   AgentState state;
   state.agent = payload["agent"] | "unknown";
   state.project = payload["project"] | "Unknown project";
+  state.conversation_name = payload["conversation_name"] | "Waiting for conversation";
   state.status = parseStatus(payload["status"] | "idle");
   state.message = payload["message"] | "";
   state.elapsed_seconds = payload["elapsed"] | 0;
   state.received_at_ms = millis();
   state.requires_action = payload["requires_action"] | false;
   state.target_id = payload["target_id"] | "";
+  state.usage_remaining_percent = payload["usage_remaining_percent"] | -1;
+  state.usage_reset_date = payload["usage_reset_date"] | "";
+  state.usage_reset_available = payload["usage_reset_available"] | -1;
   if (callback_) callback_(state);
 }
 

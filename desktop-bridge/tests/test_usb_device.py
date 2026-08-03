@@ -3,6 +3,7 @@ from typing import Any
 
 from agentdeck_bridge.models import AgentState, AgentStatus
 from agentdeck_bridge.server import BridgeService
+from agentdeck_bridge.usage import UsageSnapshot
 
 
 class FakeUsb:
@@ -17,23 +18,30 @@ class FakeUsb:
         return True
 
 
-def make_state(session_id: str) -> AgentState:
+class FakeUsage:
+    async def current(self) -> UsageSnapshot:
+        return UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
+
+
+def make_state(session_id: str, project_id: str) -> AgentState:
     return AgentState(
         agent="codex",
         session_id=session_id,
-        project=session_id,
+        project=project_id.rsplit("/", maxsplit=1)[-1],
+        conversation_name=None,
         status=AgentStatus.WORKING,
         message="Working",
         started_at=datetime.now(UTC),
+        project_id=project_id,
     )
 
 
-async def test_usb_action_changes_current_state_and_sends_result() -> None:
+async def test_usb_next_action_changes_session_and_sends_result() -> None:
     service = BridgeService()
     usb = FakeUsb()
     service.usb = usb  # type: ignore[assignment]
-    first = await service.store.upsert(make_state("one"))
-    await service.store.upsert(make_state("two"))
+    first = await service.store.upsert(make_state("one", "C:/work/alpha"))
+    await service.store.upsert(make_state("two", "C:/work/alpha"))
 
     await service._handle_usb_message(
         {
@@ -47,6 +55,26 @@ async def test_usb_action_changes_current_state_and_sends_result() -> None:
 
     assert await service.store.current() is first
     assert [message["type"] for message in usb.messages] == ["action_result", "state"]
+
+
+async def test_usb_next_project_action_changes_project() -> None:
+    service = BridgeService()
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    first = await service.store.upsert(make_state("one", "C:/work/alpha"))
+    await service.store.upsert(make_state("two", "C:/work/bravo"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-1",
+            "timestamp": None,
+            "payload": {"action": "next_project", "target_id": None},
+        }
+    )
+
+    assert await service.store.current() is first
 
 
 async def test_usb_ping_receives_pong() -> None:
@@ -83,3 +111,36 @@ async def test_usb_pong_is_ignored() -> None:
     )
 
     assert usb.messages == []
+
+
+async def test_idle_state_includes_usage_snapshot() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    state = make_state("one", "C:/work/alpha")
+    state.status = AgentStatus.IDLE
+
+    await service._attach_idle_usage(state)
+
+    assert state.payload()["usage_remaining_percent"] == 74
+    assert state.payload()["usage_reset_date"] == "8/8"
+    assert state.payload()["usage_reset_available"] == 1
+
+
+async def test_usb_usage_action_adds_usage_to_active_state() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = await service.store.upsert(make_state("one", "C:/work/alpha"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-1",
+            "timestamp": None,
+            "payload": {"action": "usage", "target_id": None},
+        }
+    )
+
+    assert state.payload()["usage_remaining_percent"] == 74

@@ -8,9 +8,14 @@ from collections import OrderedDict
 from .models import AgentState, AgentStatus, DeviceAction
 
 
+def _is_attachment_placeholder(name: str) -> bool:
+    return name.casefold().startswith("# files mentioned by the user:")
+
+
 class StateStore:
     def __init__(self) -> None:
         self._states: OrderedDict[str, AgentState] = OrderedDict()
+        self._project_keys: OrderedDict[str, str] = OrderedDict()
         self._active_key: str | None = None
         self._lock = asyncio.Lock()
 
@@ -19,7 +24,19 @@ class StateStore:
             previous = self._states.get(state.key)
             if previous is not None and state.status not in {AgentStatus.IDLE}:
                 state.started_at = previous.started_at
+            if previous is not None and previous.conversation_name:
+                preserve_name = not state.conversation_name or (
+                    state.conversation_name != previous.conversation_name
+                    and state.conversation_name_source != "session_index"
+                    and not _is_attachment_placeholder(previous.conversation_name)
+                )
+                if preserve_name:
+                    state.conversation_name = previous.conversation_name
+                    state.conversation_name_source = previous.conversation_name_source
             self._states[state.key] = state
+            self._states.move_to_end(state.key)
+            self._project_keys[state.project_key] = state.key
+            self._project_keys.move_to_end(state.project_key)
             self._active_key = state.key
             return state
 
@@ -27,15 +44,32 @@ class StateStore:
         async with self._lock:
             return self._states.get(self._active_key) if self._active_key else None
 
-    async def next(self) -> AgentState | None:
+    async def next_project(self) -> AgentState | None:
         async with self._lock:
-            if not self._states:
+            if not self._project_keys:
                 return None
-            keys = list(self._states)
-            if self._active_key not in keys:
-                self._active_key = keys[0]
+            projects = list(self._project_keys)
+            current = self._states.get(self._active_key) if self._active_key else None
+            if current is None or current.project_key not in projects:
+                next_project = projects[0]
             else:
-                self._active_key = keys[(keys.index(self._active_key) + 1) % len(keys)]
+                next_project = projects[(projects.index(current.project_key) + 1) % len(projects)]
+            self._active_key = self._project_keys[next_project]
+            return self._states[self._active_key]
+
+    async def next_session(self) -> AgentState | None:
+        async with self._lock:
+            current = self._states.get(self._active_key) if self._active_key else None
+            if current is None:
+                return None
+            sessions = [
+                key
+                for key, state in self._states.items()
+                if state.project_key == current.project_key
+            ]
+            if not sessions:
+                return current
+            self._active_key = sessions[(sessions.index(current.key) + 1) % len(sessions)]
             return self._states[self._active_key]
 
     async def clear_current(self) -> AgentState | None:

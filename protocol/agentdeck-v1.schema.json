@@ -44,6 +44,7 @@
       "properties": {
         "agent": { "type": "string", "minLength": 1, "maxLength": 32 },
         "project": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "conversation_name": { "type": "string", "minLength": 1, "maxLength": 96 },
         "status": { "enum": ["idle", "working", "waiting", "completed", "error"] },
         "message": { "type": "string", "maxLength": 256 },
         "elapsed": { "type": "integer", "minimum": 0 },
@@ -54,7 +55,10 @@
           "uniqueItems": true,
           "maxItems": 2
         },
-        "target_id": { "type": ["string", "null"] }
+        "target_id": { "type": ["string", "null"] },
+        "usage_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "usage_reset_date": { "type": "string", "maxLength": 16 },
+        "usage_reset_available": { "type": "integer", "minimum": 0 }
       },
       "additionalProperties": false
     },
@@ -68,7 +72,7 @@
               "type": "object",
               "required": ["action"],
               "properties": {
-                "action": { "enum": ["next", "clear", "approve", "reject"] },
+                "action": { "enum": ["next", "next_project", "usage", "clear", "approve", "reject"] },
                 "target_id": { "type": ["string", "null"] }
               },
               "additionalProperties": false
@@ -88,7 +92,7 @@
               "required": ["accepted", "action"],
               "properties": {
                 "accepted": { "type": "boolean" },
-                "action": { "enum": ["next", "clear", "approve", "reject"] }
+                "action": { "enum": ["next", "next_project", "usage", "clear", "approve", "reject"] }
               },
               "additionalProperties": false
             }

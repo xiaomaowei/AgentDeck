@@ -95,9 +95,31 @@ void DisplayUi::showConnection(const String& message) {
 }
 
 void DisplayUi::setState(const AgentState& state) {
+  const bool entering_idle = state.status == Status::kIdle && state_.status != Status::kIdle;
+  if (connection_screen_) {
+    usage_visible_ = state.status == Status::kIdle;
+  } else if (entering_idle) {
+    usage_visible_ = true;
+  } else if (state_.status == Status::kIdle && state.status != Status::kIdle) {
+    usage_visible_ = false;
+  }
   state_ = state;
   connection_screen_ = false;
   dirty_ = true;
+}
+
+void DisplayUi::showProjectScreen() {
+  if (showsUsage()) {
+    usage_visible_ = false;
+    dirty_ = true;
+  }
+}
+
+void DisplayUi::showUsageScreen() {
+  if (!connection_screen_) {
+    usage_visible_ = true;
+    dirty_ = true;
+  }
 }
 
 void DisplayUi::tick(uint32_t now_ms) {
@@ -105,10 +127,11 @@ void DisplayUi::tick(uint32_t now_ms) {
   if (dirty_) {
     drawScreen(now_ms);
     last_second_ = elapsed;
-  } else if (elapsed != last_second_) {
+  } else if (!showsUsage() && elapsed != last_second_) {
     drawElapsed(now_ms);
     last_second_ = elapsed;
-  } else if ((state_.status == Status::kWorking || state_.status == Status::kWaiting) &&
+  } else if (!showsUsage() &&
+             (state_.status == Status::kWorking || state_.status == Status::kWaiting) &&
              now_ms - last_animation_ >= kAnimationIntervalMs) {
     drawStatusIcon(now_ms);
     last_animation_ = now_ms;
@@ -117,34 +140,109 @@ void DisplayUi::tick(uint32_t now_ms) {
 
 void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->fillScreen(kBackground);
-  gfx_->fillRoundRect(8, 8, 304, 42, 8, kPanel);
-  gfx_->setFont(&fonts::efontTW_12);
+  if (showsUsage()) {
+    drawUsageHeader();
+    drawIdleUsage();
+  } else {
+    drawHeader();
+    drawActivity(now_ms);
+  }
+  drawFooter();
+  dirty_ = false;
+}
+
+void DisplayUi::drawHeader() {
+  gfx_->fillRoundRect(8, 8, 304, 48, 8, kPanel);
+  gfx_->setFont(&fonts::efontTW_16);
+  const String agent = truncateText(state_.agent, 110, true);
+  const int32_t agent_width = gfx_->textWidth(agent);
   gfx_->setTextColor(kWorking);
-  gfx_->setCursor(18, 14);
-  gfx_->print(state_.agent.substring(0, 38));
+  gfx_->setCursor(302 - agent_width, 24);
+  gfx_->print(agent);
+  gfx_->setTextColor(kWhite);
+  gfx_->setCursor(18, 24);
+  gfx_->print(truncateText(state_.project, 272 - agent_width, true));
+  gfx_->setFont(&fonts::efontTW_16);
+  gfx_->setTextColor(kWaiting);
+  gfx_->setCursor(18, 47);
+  gfx_->print(truncateText(state_.conversation_name, 284, true));
+}
+
+void DisplayUi::drawUsageHeader() {
+  gfx_->fillRoundRect(8, 8, 304, 48, 8, kPanel);
   gfx_->setFont(&fonts::efontTW_16);
   gfx_->setTextColor(kWhite);
   gfx_->setCursor(18, 24);
-  gfx_->print(state_.project.substring(0, 24));
+  gfx_->print("CODEX USAGE");
+  gfx_->setTextColor(kMuted);
+  gfx_->setCursor(18, 47);
+  gfx_->print("ACCOUNT LIMIT");
+}
 
+void DisplayUi::drawActivity(uint32_t now_ms) {
+  gfx_->fillRoundRect(18, 62, 154, 32, 12, kPanel);
   drawStatusIcon(now_ms);
-  gfx_->setFont(&fonts::efontTW_16);
+  gfx_->setFont(&fonts::efontTW_24);
+  gfx_->setTextSize(26.0f / 24.0f);
   gfx_->setTextColor(statusColor());
-  gfx_->setCursor(46, 58);
+  gfx_->setCursor(45, 65);
   gfx_->print(statusLabel(state_.status));
-  drawWrappedMessage(state_.message);
-
+  gfx_->setTextSize(1.0f);
   drawElapsed(now_ms);
+  drawWrappedMessage(state_.message, 108);
+}
 
+void DisplayUi::drawIdleUsage() {
+  gfx_->fillRoundRect(8, 62, 304, 72, 8, kPanel);
+  gfx_->setFont(&fonts::efontTW_16);
+  gfx_->setTextColor(kWhite);
+  gfx_->setCursor(18, 71);
+  gfx_->print("WEEKLY USAGE LIMIT");
+
+  if (state_.usage_remaining_percent < 0) {
+    gfx_->setTextColor(kMuted);
+    gfx_->setCursor(18, 98);
+    gfx_->print("Usage information unavailable");
+    return;
+  }
+
+  constexpr int16_t kBarX = 18;
+  constexpr int16_t kBarY = 89;
+  constexpr int16_t kBarWidth = 190;
+  gfx_->fillRoundRect(kBarX, kBarY, kBarWidth, 10, 5, kBackground);
+  const int16_t fill_width =
+      static_cast<int16_t>(kBarWidth * state_.usage_remaining_percent / 100);
+  if (fill_width > 0) {
+    gfx_->fillRoundRect(kBarX, kBarY, fill_width, 10, 5, kCompleted);
+  }
+  gfx_->setTextColor(kWhite);
+  gfx_->setCursor(222, 86);
+  gfx_->print(String(state_.usage_remaining_percent) + "% LEFT");
+
+  gfx_->setTextColor(kMuted);
+  gfx_->setCursor(18, 107);
+  gfx_->print("RESETS " + state_.usage_reset_date);
+  gfx_->drawFastHLine(18, 119, 276, kBackground);
+  gfx_->setTextColor(kWhite);
+  gfx_->setCursor(18, 126);
+  gfx_->print("USAGE RESET CREDIT");
+  gfx_->fillRoundRect(196, 120, 98, 20, 8, kCompleted);
+  gfx_->setTextColor(kBackground);
+  gfx_->setCursor(202, 124);
+  gfx_->print(String(state_.usage_reset_available) + " AVAILABLE");
+}
+
+void DisplayUi::drawFooter() {
   gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
   gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
   gfx_->setTextColor(kWhite);
-  gfx_->setFont(&fonts::efontTW_12);
-  gfx_->setCursor(state_.requires_action ? 55 : 49, 147);
-  gfx_->print(state_.requires_action ? "BOTTOM OK" : "BOTTOM NEXT");
-  gfx_->setCursor(state_.requires_action ? 220 : 211, 147);
-  gfx_->print(state_.requires_action ? "TOP NO" : "TOP CLEAR");
-  dirty_ = false;
+  gfx_->setFont(&fonts::efontTW_16);
+  const String bottom_text = state_.requires_action ? "BOTTOM OK" : "CHAT / 2x PROJ";
+  const String top_text = state_.requires_action ? "TOP NO" : "TOP USAGE";
+  gfx_->setCursor(8 + (148 - gfx_->textWidth(bottom_text)) / 2, 145);
+  gfx_->print(bottom_text);
+  gfx_->setCursor(164 + (148 - gfx_->textWidth(top_text)) / 2, 145);
+  gfx_->print(top_text);
 }
 
 void DisplayUi::drawElapsed(uint32_t now_ms) {
@@ -155,37 +253,40 @@ void DisplayUi::drawElapsed(uint32_t now_ms) {
   char time_text[16];
   snprintf(time_text, sizeof(time_text), "%02lu:%02u:%02u",
            static_cast<unsigned long>(hours), minutes, seconds);
-  gfx_->fillRect(202, 56, 110, 20, kBackground);
+  gfx_->fillRect(170, 61, 142, 28, kBackground);
   gfx_->setTextColor(kMuted);
   gfx_->setFont(&fonts::efontTW_16);
-  gfx_->setCursor(206, 58);
-  gfx_->print(time_text);
+  const String spend_text = "spend: " + String(time_text);
+  gfx_->setCursor(312 - gfx_->textWidth(spend_text), 67);
+  gfx_->print(spend_text);
 }
 
 void DisplayUi::drawStatusIcon(uint32_t now_ms) {
   const uint8_t phase = (now_ms / kAnimationIntervalMs) % 8;
   const int16_t radius = 7 + (phase <= 4 ? phase : 8 - phase);
-  gfx_->fillCircle(26, 65, 13, kBackground);
-  gfx_->fillCircle(26, 65, radius, statusColor());
+  gfx_->fillCircle(31, 78, 10, kPanel);
+  gfx_->fillCircle(31, 78, std::min<int16_t>(radius, 7), statusColor());
 }
 
-void DisplayUi::drawWrappedMessage(const String& message) {
+void DisplayUi::drawWrappedMessage(const String& message, int16_t top) {
   constexpr int32_t kMessageWidth = 284;
-  const uint8_t max_lines = 2;
+  const uint8_t max_lines = 1;
   gfx_->setTextColor(kWhite);
-  gfx_->setFont(connection_screen_ ? &fonts::efontTW_12 : &fonts::efontTW_16);
+  gfx_->setFont(&fonts::efontTW_24);
+  gfx_->setTextSize(22.0f / 24.0f);
 
+  String lines[max_lines];
   String current_line;
   uint8_t line = 0;
-  for (size_t index = 0; index < message.length() && line < max_lines;) {
+  size_t index = 0;
+  for (; index < message.length() && line < max_lines;) {
     const size_t char_length =
         std::min(utf8CharacterLength(static_cast<uint8_t>(message[index])),
                  message.length() - index);
     const String character = message.substring(index, index + char_length);
     const String candidate = current_line + character;
     if (!current_line.isEmpty() && gfx_->textWidth(candidate) > kMessageWidth) {
-      gfx_->setCursor(18, 85 + line * (connection_screen_ ? 14 : 20));
-      gfx_->print(current_line);
+      lines[line] = current_line;
       current_line = character;
       ++line;
     } else {
@@ -194,9 +295,37 @@ void DisplayUi::drawWrappedMessage(const String& message) {
     index += char_length;
   }
   if (!current_line.isEmpty() && line < max_lines) {
-    gfx_->setCursor(18, 85 + line * (connection_screen_ ? 14 : 20));
-    gfx_->print(current_line);
+    lines[line] = current_line;
   }
+  if (index < message.length()) {
+    lines[max_lines - 1] = truncateText(lines[max_lines - 1], kMessageWidth, true);
+  }
+  for (uint8_t current = 0; current < max_lines; ++current) {
+    if (!lines[current].isEmpty()) {
+      gfx_->setCursor(18, top + current * 20);
+      gfx_->print(lines[current]);
+    }
+  }
+  gfx_->setTextSize(1.0f);
+}
+
+String DisplayUi::truncateText(const String& text, int32_t width, bool ellipsis) const {
+  if (gfx_->textWidth(text) <= width) return text;
+  const String suffix = ellipsis ? "..." : "";
+  String result;
+  for (size_t index = 0; index < text.length();) {
+    const size_t char_length = std::min(utf8CharacterLength(static_cast<uint8_t>(text[index])),
+                                        text.length() - index);
+    const String candidate = result + text.substring(index, index + char_length) + suffix;
+    if (gfx_->textWidth(candidate) > width) break;
+    result += text.substring(index, index + char_length);
+    index += char_length;
+  }
+  return result + suffix;
+}
+
+bool DisplayUi::showsUsage() const {
+  return !connection_screen_ && usage_visible_;
 }
 
 uint16_t DisplayUi::statusColor() const {

@@ -15,16 +15,27 @@ codex
 
 After trusting the definitions, start a new Desktop App conversation in this repository.
 
+## All-project monitoring
+
+Codex also loads user-level hooks from `C:\Users\<your-user>\.codex\hooks.json`.
+AgentDeck can use that location to monitor all local projects with one Bridge instance.
+Run `.\.codex\install-global-hooks.ps1` from the AgentDeck project to generate this
+configuration. The hook command references the AgentDeck project's `.venv`, while each
+incoming event supplies its own `cwd` for project grouping. Trust the user-level hook
+once with `/hooks` in the Codex CLI, then start a new conversation after the trust
+change. Do not enable this repository's project-local example at the same time because
+Codex runs matching global and project hooks concurrently.
+
 ## Event mapping
 
 | Codex event | AgentDeck status | Message source |
 | --- | --- | --- |
 | `SessionStart` | Idle | Session ready |
-| `UserPromptSubmit` | Working | Submitted prompt |
+| `UserPromptSubmit` | Working | Session index title becomes conversation name; prompt fallback skips attachment metadata |
 | `PreToolUse` | Working | Tool name |
 | `PostToolUse` | Working | Tool name |
 | `PermissionRequest` | Waiting | Description or tool name |
-| `Stop` | Completed | Last assistant message |
+| `Stop` | Completed | Compact task-completed summary |
 | `SessionEnd` | Idle | Session ended |
 
 ## Approval flow
@@ -41,7 +52,7 @@ After trusting the definitions, start a new Desktop App conversation in this rep
 - Codex Hooks cover local function tools but not hosted tools such as Web Search, and specialized paths can opt out.
 - `PermissionRequest` only fires for operations that Codex would otherwise ask to approve.
 - Multiple matching permission hooks may run; any `deny` decision wins.
-- Project hooks run only for trusted repositories and changed command definitions must be trusted again with `/hooks` in the Codex CLI.
+- Project hooks run only for trusted repositories and changed command definitions must be trusted again with `/hooks` in the Codex CLI. User-level hooks apply independently of project trust.
 - `SessionEnd` can be delayed until an open conversation closes or becomes idle.
 - AgentDeck does not parse Codex transcript files because their format is explicitly not a stable Hook interface.
 - The MVP's approval wait is held by one HTTP request; a production deployment should add durable correlation before scaling to multiple Bridge processes.

@@ -20,6 +20,8 @@ class AgentStatus(StrEnum):
 
 class DeviceAction(StrEnum):
     NEXT = "next"
+    NEXT_PROJECT = "next_project"
+    USAGE = "usage"
     CLEAR = "clear"
     APPROVE = "approve"
     REJECT = "reject"
@@ -30,9 +32,15 @@ class AgentState:
     agent: str
     session_id: str
     project: str
+    conversation_name: str | None
     status: AgentStatus
     message: str
     started_at: datetime
+    conversation_name_source: str = ""
+    project_id: str | None = None
+    usage_remaining_percent: int | None = None
+    usage_reset_date: str | None = None
+    usage_reset_available: int | None = None
     requires_action: bool = False
     actions: tuple[DeviceAction, ...] = ()
     target_id: str | None = None
@@ -43,10 +51,14 @@ class AgentState:
     def key(self) -> str:
         return f"{self.agent}:{self.session_id}"
 
+    @property
+    def project_key(self) -> str:
+        return self.project_id or self.project
+
     def payload(self, now: datetime | None = None) -> dict[str, Any]:
         current = now or datetime.now(UTC)
         elapsed = max(0, int((current - self.started_at).total_seconds()))
-        return {
+        payload: dict[str, Any] = {
             "agent": self.agent,
             "project": self.project,
             "status": self.status.value,
@@ -56,6 +68,15 @@ class AgentState:
             "actions": [action.value for action in self.actions],
             "target_id": self.target_id,
         }
+        if self.conversation_name is not None:
+            payload["conversation_name"] = self.conversation_name
+        if self.usage_remaining_percent is not None:
+            payload["usage_remaining_percent"] = self.usage_remaining_percent
+        if self.usage_reset_date is not None:
+            payload["usage_reset_date"] = self.usage_reset_date
+        if self.usage_reset_available is not None:
+            payload["usage_reset_available"] = self.usage_reset_available
+        return payload
 
 
 def project_name(cwd: object) -> str:

@@ -9,9 +9,10 @@ from typing import Any
 from aiohttp import web
 
 from .adapters import AgentAdapter, CodexAdapter
-from .models import AgentStatus, DeviceAction
+from .models import AgentState, AgentStatus, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
+from .usage import CodexUsage
 from .usb_serial import UsbSerialSettings, UsbSerialTransport
 
 
@@ -29,6 +30,7 @@ class BridgeService:
         self.settings = settings or BridgeSettings()
         self.store = StateStore()
         self.approvals = ApprovalBroker()
+        self.usage = CodexUsage()
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
         self.usb = UsbSerialTransport(
             self._handle_usb_message,
@@ -77,6 +79,7 @@ class BridgeService:
         wait_future: asyncio.Future[DeviceAction] | None = None
         if update.waits_for_action and update.state.target_id:
             wait_future = self.approvals.register(update.state.target_id)
+        await self._attach_idle_usage(update.state)
         await self.store.upsert(update.state)
         await self.broadcast_current()
 
@@ -128,9 +131,17 @@ class BridgeService:
 
         accepted = True
         if action is DeviceAction.NEXT:
-            await self.store.next()
+            await self.store.next_session()
+        elif action is DeviceAction.NEXT_PROJECT:
+            await self.store.next_project()
+        elif action is DeviceAction.USAGE:
+            state = await self.store.current()
+            if state is not None:
+                await self._attach_usage(state)
         elif action is DeviceAction.CLEAR:
-            await self.store.clear_current()
+            state = await self.store.clear_current()
+            if state is not None:
+                await self._attach_idle_usage(state)
         else:
             accepted = self.approvals.resolve(target_id, action)
         await self.usb.send_json(
@@ -143,6 +154,20 @@ class BridgeService:
         if state is None:
             return
         await self.usb.send_json(state_message(state))
+
+    async def _attach_idle_usage(self, state: AgentState) -> None:
+        if state.status is AgentStatus.IDLE:
+            await self._attach_usage(state)
+
+    async def _attach_usage(self, state: AgentState) -> None:
+        if state.agent != "codex":
+            return
+        snapshot = await self.usage.current()
+        if snapshot is None:
+            return
+        state.usage_remaining_percent = snapshot.remaining_percent
+        state.usage_reset_date = snapshot.reset_date
+        state.usage_reset_available = snapshot.reset_available
 
 
 def create_app(settings: BridgeSettings | None = None) -> web.Application:

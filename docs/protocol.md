@@ -13,11 +13,30 @@ Devices exchange UTF-8, newline-delimited JSON over USB CDC Serial at 115200 bau
 | Direction | Type | Purpose |
 | --- | --- | --- |
 | Bridge → device | `state` | Current selected agent/session state |
-| Device → Bridge | `action` | `next`, `clear`, `approve`, or `reject` |
+| Device → Bridge | `action` | `next`, `next_project`, `usage`, `approve`, or `reject` |
 | Bridge → device | `action_result` | Whether an action was accepted |
 | Either | `ping`, `pong` | Reserved application-level health messages |
 | Bridge → device | `error` | Invalid message details |
 
-`approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
+`next` cycles conversations within the current project, `next_project` cycles projects, and `usage` requests a refreshed usage snapshot. `approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
+
+The optional `conversation_name` state field uses the local Codex
+`~/.codex/session_index.jsonl` thread title when available. If the index is not
+available, it falls back to the first non-empty line of the first user content,
+skipping attachment metadata, and preserves the result across lifecycle events.
 
 The [JSON Schema](../protocol/agentdeck-v1.schema.json) is authoritative for stable v1 message fields. Receivers must ignore unknown future message types. The desktop Bridge automatically reopens the USB serial port after disconnection.
+
+## Optional idle usage fields
+
+For an idle Codex state, the Bridge can include these optional `state.payload`
+fields. They are derived locally and never contain an account identifier or token.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `usage_remaining_percent` | integer | Remaining percentage in the primary weekly usage window (`0`–`100`) |
+| `usage_reset_date` | string | Local reset date formatted as `M/D` |
+| `usage_reset_available` | integer | Available usage-reset credits in the account |
+
+Older devices can ignore these fields. When the values are absent, the firmware
+renders its standard idle display.

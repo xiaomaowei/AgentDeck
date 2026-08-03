@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from ..models import AgentState, AgentStatus, DeviceAction, project_name
 from .base import AgentAdapter, HookUpdate
 
 MAX_MESSAGE_LENGTH = 180
+MAX_CONVERSATION_NAME_LENGTH = 96
+PROMPT_SECTION_MARKER = "## My request for Codex:"
+SESSION_INDEX_PATH = Path.home() / ".codex" / "session_index.jsonl"
 
 
 class CodexAdapter(AgentAdapter):
@@ -19,14 +24,20 @@ class CodexAdapter(AgentAdapter):
         session_id = str(event.get("session_id", "unknown"))
         status, message = self._status_and_message(event_name, event)
         waiting = event_name == "PermissionRequest"
+        conversation_name, conversation_name_source = self._conversation_name(
+            session_id, event_name, event
+        )
 
         state = AgentState(
             agent=self.name,
             session_id=session_id,
             project=project_name(event.get("cwd")),
+            conversation_name=conversation_name,
             status=status,
             message=message[:MAX_MESSAGE_LENGTH],
             started_at=datetime.now(UTC),
+            conversation_name_source=conversation_name_source,
+            project_id=str(event.get("cwd") or ""),
             requires_action=waiting,
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
             target_id=None,
@@ -34,6 +45,58 @@ class CodexAdapter(AgentAdapter):
         if waiting:
             state.target_id = f"approval_{state.id}"
         return HookUpdate(state=state, waits_for_action=waiting)
+
+    @staticmethod
+    def _conversation_name(
+        session_id: str, event_name: str, event: dict[str, Any]
+    ) -> tuple[str | None, str]:
+        for key in ("conversation_title", "thread_name", "conversation_name"):
+            provided_name = event.get(key)
+            if isinstance(provided_name, str) and provided_name.strip():
+                return provided_name.strip()[:MAX_CONVERSATION_NAME_LENGTH], "event"
+
+        indexed_name = CodexAdapter._session_index_name(session_id)
+        if indexed_name is not None:
+            return indexed_name, "session_index"
+
+        if event_name != "UserPromptSubmit":
+            return None, ""
+        prompt = event.get("prompt")
+        if not isinstance(prompt, str):
+            return None, ""
+        marker_index = prompt.casefold().find(PROMPT_SECTION_MARKER.casefold())
+        content = (
+            prompt[marker_index + len(PROMPT_SECTION_MARKER) :] if marker_index >= 0 else prompt
+        )
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("<image"):
+                continue
+            line = line.split("<image", maxsplit=1)[0].strip()
+            if line and not line.casefold().startswith("# files mentioned by the user:"):
+                return line[:MAX_CONVERSATION_NAME_LENGTH], "prompt"
+        return None, ""
+
+    @staticmethod
+    def _session_index_name(session_id: str) -> str | None:
+        try:
+            lines = SESSION_INDEX_PATH.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            return None
+        for raw_line in reversed(lines):
+            try:
+                record = json.loads(raw_line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            record_id = record.get("id") or record.get("session_id")
+            if record_id != session_id:
+                continue
+            title = record.get("thread_name") or record.get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()[:MAX_CONVERSATION_NAME_LENGTH]
+        return None
 
     def action_response(self, action: DeviceAction) -> dict[str, Any]:
         if action not in {DeviceAction.APPROVE, DeviceAction.REJECT}:
@@ -54,19 +117,16 @@ class CodexAdapter(AgentAdapter):
         tool_name = str(event.get("tool_name", "tool"))
         tool_input = event.get("tool_input")
         description = tool_input.get("description") if isinstance(tool_input, dict) else None
-        prompt = event.get("prompt")
-        last_message = event.get("last_assistant_message")
-
         mappings: dict[str, tuple[AgentStatus, str]] = {
             "SessionStart": (AgentStatus.IDLE, "Codex session ready"),
             "SessionEnd": (AgentStatus.IDLE, "Codex session ended"),
-            "UserPromptSubmit": (AgentStatus.WORKING, str(prompt or "Processing prompt")),
+            "UserPromptSubmit": (AgentStatus.WORKING, "Task started"),
             "PreToolUse": (AgentStatus.WORKING, f"Running {tool_name}"),
             "PostToolUse": (AgentStatus.WORKING, f"Finished {tool_name}"),
             "PermissionRequest": (
                 AgentStatus.WAITING,
                 str(description or f"Approval required for {tool_name}"),
             ),
-            "Stop": (AgentStatus.COMPLETED, str(last_message or "Task completed")),
+            "Stop": (AgentStatus.COMPLETED, "Task completed"),
         }
         return mappings.get(event_name, (AgentStatus.WORKING, f"Codex: {event_name}"))

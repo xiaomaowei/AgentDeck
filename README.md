@@ -25,8 +25,9 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 
 - Idle, Working, Waiting, Completed, and Error states
 - Dark, high-contrast 320×170 landscape UI with status animations
-- Live Agent, Project, Message, and Elapsed Time fields
-- Multiple agent/session state cycling and notification clearing
+- Live Agent, Project, Conversation, Message, and Elapsed Time fields
+- Idle weekly Codex usage card with remaining percentage, reset date, and available reset credits
+- Multiple project state cycling and notification clearing
 - Device-side Approve and Reject actions for Codex `PermissionRequest`
 - Automatic USB CDC serial discovery and reconnection
 - Single-cable power, firmware upload, and runtime data
@@ -102,16 +103,9 @@ Invoke-RestMethod http://127.0.0.1:8765/health
 
 ### Enable Codex Hooks
 
-Run this once in the repository on the new computer:
-
-```powershell
-Copy-Item .\.codex\hooks.example.json .\.codex\hooks.json
-```
-
-Open the repository as a new Codex project/conversation. If using Codex CLI,
-run `codex`, then enter `/hooks` and trust the commands in this repository.
-The current Codex Desktop App menu may not expose `/hooks`; in that case, trust
-the hooks once through the CLI before opening the project in the Desktop App.
+For all-project monitoring, use the global hook setup below. For an isolated
+project-only setup, copy `.codex\hooks.example.json` to `.codex\hooks.json`,
+then trust it with `/hooks` in the Codex CLI.
 
 ### Firmware development
 
@@ -161,9 +155,17 @@ Environment configuration:
 
 No Wi-Fi credentials, tokens, or passwords belong in the repository.
 
+When the selected Codex project is idle, the Bridge reads the active local Codex
+sign-in to show weekly remaining usage, its reset date, and available usage-reset
+credits on the device. The Bridge keeps only the derived display values in memory;
+it never sends, logs, or stores the sign-in token. If the local sign-in or usage
+service is unavailable, the device keeps its normal idle screen.
+
 ## Configure Codex Hooks
 
 The integration uses official Codex lifecycle Hooks—not process polling, OCR, or terminal parsing.
+
+For an isolated project-only setup, copy the example first:
 
 ```powershell
 Copy-Item .\.codex\hooks.example.json .\.codex\hooks.json
@@ -184,6 +186,22 @@ forwards `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `Permis
 `PermissionRequest` is synchronous: AgentDeck waits for the ESP32 Approve/Reject button and returns Codex's documented `allow`/`deny` response. If the bridge is offline or the request times out, the hook exits without blocking Codex and its normal approval UI remains available.
 
 See [docs/hooks.md](docs/hooks.md) for lifecycle mapping and current limitations.
+
+### Monitor all local projects (recommended)
+
+To forward lifecycle events from every local Codex project to this AgentDeck bridge,
+run the installer once:
+
+```powershell
+.\.codex\install-global-hooks.ps1
+```
+
+It creates `C:\Users\<your-user>\.codex\hooks.json` with commands that call this
+repository's `.venv` directly, so other projects do not need to install
+`agentdeck-bridge`. Trust the new user-level hook once from the Codex CLI with
+`/hooks`, then start a new conversation. Keep `agentdeck-bridge` running while
+monitoring. Do not also enable the project-local example in this repository,
+because Codex runs matching global and project hooks concurrently.
 
 ## Build and flash the Firmware
 
@@ -211,8 +229,17 @@ No Wi-Fi credentials or device-side setup portal are required. See [docs/configu
 
 | Screen mode | Bottom button (GPIO0) | Top button (GPIO14) |
 | --- | --- | --- |
-| Normal | Next project/agent | Clear notification |
+| Normal | One press: next conversation; two presses: next project | Show usage information |
 | Approval | Approve/Confirm | Reject/Cancel |
+
+On the usage card, the bottom button returns to the project view. One press
+cycles conversations in the current project; two presses cycle projects.
+
+The status screen shows a compact last-activity label (`Task started`, `Running
+<tool>`, `Finished <tool>`, or `Task completed`) instead of the full assistant response.
+The header also shows the project name and the Codex conversation title. The
+Bridge reads the local session index when available and otherwise uses the first
+user-content line while excluding attachment metadata.
 
 ## JSON Protocol
 
