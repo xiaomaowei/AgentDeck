@@ -19,6 +19,12 @@ struct AgentState {
   int8_t usage_remaining_percent = -1;
   String usage_reset_date;
   int16_t usage_reset_available = -1;
+  String usage_provider;
+  String usage_model_label;
+  int8_t usage_weekly_remaining_percent = -1;
+  String usage_weekly_refresh_text;
+  int8_t usage_five_hour_remaining_percent = -1;
+  String usage_five_hour_refresh_text;
 };
 
 }  // namespace agentdeck

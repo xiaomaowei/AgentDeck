@@ -11,7 +11,7 @@ ruff check desktop-bridge
 ruff format --check desktop-bridge
 ```
 
-Provider integrations belong under `desktop-bridge/src/agentdeck_bridge/adapters/` and must implement `AgentAdapter`. Keep provider-specific fields out of firmware and the shared state payload.
+Provider lifecycle integrations belong under `desktop-bridge/src/agentdeck_bridge/adapters/` and must implement `AgentAdapter`. Usage presentation fields are the small, provider-aware exception: they are bounded, derived values shared with firmware; credentials and raw provider output stay in the bridge process.
 
 ## Firmware
 

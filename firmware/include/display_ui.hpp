@@ -26,6 +26,8 @@ class DisplayUi {
   void drawElapsed(uint32_t now_ms);
   void drawStatusIcon(uint32_t now_ms);
   void drawWrappedMessage(const String& message, int16_t top);
+  void drawQuotaBar(const String& label, int8_t remaining_percent,
+                    const String& refresh_text, int16_t top, uint16_t accent);
   String truncateText(const String& text, int32_t width, bool ellipsis = false) const;
   bool showsUsage() const;
   uint16_t statusColor() const;

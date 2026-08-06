@@ -1,6 +1,9 @@
+import asyncio
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
+import agentdeck_bridge.server as server_module
 from agentdeck_bridge.models import AgentState, AgentStatus
 from agentdeck_bridge.server import BridgeService
 from agentdeck_bridge.usage import UsageSnapshot
@@ -21,6 +24,35 @@ class FakeUsb:
 class FakeUsage:
     async def current(self) -> UsageSnapshot:
         return UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
+
+
+class CountingUsage(FakeUsage):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def current(self) -> UsageSnapshot:
+        self.calls += 1
+        return await super().current()
+
+
+class FakeAntigravityUsage:
+    async def current(self) -> UsageSnapshot:
+        return UsageSnapshot(
+            remaining_percent=96,
+            reset_date="",
+            reset_available=0,
+            provider="antigravity",
+            model_label="Gemini Flash",
+            weekly_remaining_percent=96,
+            weekly_refresh_text="Refreshes in 141h 33m",
+            five_hour_remaining_percent=78,
+            five_hour_refresh_text="Refreshes in 4m",
+        )
+
+
+class UnavailableAntigravityUsage:
+    async def current(self) -> None:
+        return None
 
 
 def make_state(session_id: str, project_id: str) -> AgentState:
@@ -144,3 +176,93 @@ async def test_usb_usage_action_adds_usage_to_active_state() -> None:
     )
 
     assert state.payload()["usage_remaining_percent"] == 74
+    assert usb.messages[-1]["type"] == "state"
+    assert usb.messages[-1]["payload"]["usage_provider"] == "codex"
+
+
+async def test_usb_reconnect_refreshes_existing_idle_usage_state() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = make_state("one", "C:/work/alpha")
+    state.status = AgentStatus.IDLE
+    await service.store.upsert(state)
+
+    await service._usb_connected()
+
+    assert usb.messages[0]["type"] == "ping"
+    assert usb.messages[-1]["type"] == "state"
+    assert usb.messages[-1]["payload"]["usage_remaining_percent"] == 74
+
+
+async def test_usage_refresh_loop_refreshes_idle_provider(monkeypatch) -> None:
+    service = BridgeService()
+    usage = CountingUsage()
+    service.usage = usage  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = make_state("one", "C:/work/alpha")
+    state.status = AgentStatus.IDLE
+    await service.store.upsert(state)
+
+    monkeypatch.setattr(server_module, "USAGE_REFRESH_SECONDS", 0.01)
+    task = asyncio.create_task(service._usage_refresh_loop())
+    try:
+        await asyncio.sleep(0.03)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    assert usage.calls >= 1
+    assert usb.messages[-1]["type"] == "state"
+
+
+async def test_usb_usage_next_cycles_provider_and_attaches_antigravity_usage() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    service.antigravity_usage = FakeAntigravityUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = await service.store.upsert(make_state("one", "C:/work/alpha"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-1",
+            "timestamp": None,
+            "payload": {"action": "usage_next", "target_id": None},
+        }
+    )
+
+    payload = state.payload()
+    assert service.usage_provider == "antigravity"
+    assert payload["usage_provider"] == "antigravity"
+    assert payload["usage_weekly_remaining_percent"] == 96
+    assert payload["usage_five_hour_remaining_percent"] == 78
+    assert usb.messages[0]["payload"]["action"] == "usage_next"
+
+
+async def test_usb_usage_next_keeps_antigravity_provider_when_quota_is_unavailable() -> None:
+    service = BridgeService()
+    service.antigravity_usage = UnavailableAntigravityUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = await service.store.upsert(make_state("one", "C:/work/alpha"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-2",
+            "timestamp": None,
+            "payload": {"action": "usage_next", "target_id": None},
+        }
+    )
+
+    assert service.usage_provider == "antigravity"
+    assert state.payload()["usage_provider"] == "antigravity"
+    assert "usage_remaining_percent" not in state.payload()
+    assert usb.messages[-1]["payload"]["usage_provider"] == "antigravity"
