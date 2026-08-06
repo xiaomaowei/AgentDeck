@@ -38,6 +38,11 @@ class FakeAntigravityUsage:
         )
 
 
+class UnavailableAntigravityUsage:
+    async def current(self) -> None:
+        return None
+
+
 def make_state(session_id: str, project_id: str) -> AgentState:
     return AgentState(
         agent="codex",
@@ -159,6 +164,24 @@ async def test_usb_usage_action_adds_usage_to_active_state() -> None:
     )
 
     assert state.payload()["usage_remaining_percent"] == 74
+    assert usb.messages[-1]["type"] == "state"
+    assert usb.messages[-1]["payload"]["usage_provider"] == "codex"
+
+
+async def test_usb_reconnect_refreshes_existing_idle_usage_state() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = make_state("one", "C:/work/alpha")
+    state.status = AgentStatus.IDLE
+    await service.store.upsert(state)
+
+    await service._usb_connected()
+
+    assert usb.messages[0]["type"] == "ping"
+    assert usb.messages[-1]["type"] == "state"
+    assert usb.messages[-1]["payload"]["usage_remaining_percent"] == 74
 
 
 async def test_usb_usage_next_cycles_provider_and_attaches_antigravity_usage() -> None:
@@ -185,3 +208,26 @@ async def test_usb_usage_next_cycles_provider_and_attaches_antigravity_usage() -
     assert payload["usage_weekly_remaining_percent"] == 96
     assert payload["usage_five_hour_remaining_percent"] == 78
     assert usb.messages[0]["payload"]["action"] == "usage_next"
+
+
+async def test_usb_usage_next_keeps_antigravity_provider_when_quota_is_unavailable() -> None:
+    service = BridgeService()
+    service.antigravity_usage = UnavailableAntigravityUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = await service.store.upsert(make_state("one", "C:/work/alpha"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-2",
+            "timestamp": None,
+            "payload": {"action": "usage_next", "target_id": None},
+        }
+    )
+
+    assert service.usage_provider == "antigravity"
+    assert state.payload()["usage_provider"] == "antigravity"
+    assert "usage_remaining_percent" not in state.payload()
+    assert usb.messages[-1]["payload"]["usage_provider"] == "antigravity"

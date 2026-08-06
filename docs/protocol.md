@@ -18,7 +18,7 @@ Devices exchange UTF-8, newline-delimited JSON over USB CDC Serial at 115200 bau
 | Either | `ping`, `pong` | Reserved application-level health messages |
 | Bridge → device | `error` | Invalid message details |
 
-`next` cycles conversations within the current project, `next_project` cycles projects, `usage` requests a refreshed usage snapshot, and `usage_next` cycles the selected usage provider before refreshing it. `approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
+`next` cycles conversations within the current project, `next_project` cycles projects, `usage` requests a refreshed usage snapshot, and `usage_next` cycles the selected usage provider before refreshing it. The Bridge writes `usage_provider` before attempting the provider read, so an unavailable Antigravity CLI still produces an explicit Antigravity state instead of leaving the device on Codex. `approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
 
 The optional `conversation_name` state field uses the local Codex
 `~/.codex/session_index.jsonl` thread title when available. If the index is not
@@ -47,4 +47,6 @@ output. The legacy fields remain for older devices.
 | `usage_buckets` | array | Additional provider quota buckets with label, percentage, and refresh text |
 
 Older devices can ignore these fields. When the values are absent, the firmware
-renders its standard idle display.
+renders an explicit provider-unavailable usage card. The 320×170 firmware decoder
+accepts the larger provider-aware state envelope, including Antigravity bucket
+metadata.

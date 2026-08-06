@@ -7,7 +7,7 @@
 namespace agentdeck {
 namespace {
 
-constexpr size_t kMaxMessageSize = 2048;
+constexpr size_t kMaxMessageSize = 4096;
 
 }  // namespace
 
@@ -70,7 +70,7 @@ void BridgeClient::sendPing() {
 }
 
 void BridgeClient::handleMessage(const String& message) {
-  StaticJsonDocument<1536> document;
+  StaticJsonDocument<4096> document;
   if (deserializeJson(document, message) != DeserializationError::Ok ||
       document["version"] != "1.0") {
     return;

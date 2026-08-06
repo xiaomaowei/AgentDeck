@@ -122,6 +122,9 @@ class BridgeService:
 
     async def _usb_connected(self) -> None:
         await self.usb.send_json(envelope("ping", {}))
+        state = await self.store.current()
+        if state is not None:
+            await self._attach_idle_usage(state)
         await self.broadcast_current()
 
     async def _handle_device_message(self, data: Any) -> None:

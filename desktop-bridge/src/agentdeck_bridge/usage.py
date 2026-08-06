@@ -209,10 +209,10 @@ class CodexUsage:
     def _current(self) -> UsageSnapshot | None:
         if monotonic() - self._fetched_at < CACHE_SECONDS:
             return self._snapshot
-        self._fetched_at = monotonic()
         snapshot = self._fetch()
         if snapshot is not None:
             self._snapshot = snapshot
+            self._fetched_at = monotonic()
         return self._snapshot
 
     @staticmethod
@@ -252,10 +252,10 @@ class AntigravityUsage:
     def _current(self) -> UsageSnapshot | None:
         if monotonic() - self._fetched_at < CACHE_SECONDS:
             return self._snapshot
-        self._fetched_at = monotonic()
         snapshot = self._fetch()
         if snapshot is not None:
             self._snapshot = snapshot
+            self._fetched_at = monotonic()
         return self._snapshot
 
     def _fetch(self) -> UsageSnapshot | None:

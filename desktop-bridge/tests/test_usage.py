@@ -2,6 +2,7 @@ import subprocess
 
 from agentdeck_bridge.usage import (
     AntigravityUsage,
+    CodexUsage,
     UsageSnapshot,
     parse_antigravity_usage,
     parse_usage,
@@ -87,6 +88,16 @@ async def test_antigravity_usage_keeps_last_snapshot_after_runner_failure() -> N
 
     assert first is not None
     assert second == first
+
+
+def test_usage_retries_after_an_empty_first_fetch() -> None:
+    snapshot = UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
+    results = iter([None, snapshot])
+    usage = CodexUsage()
+    usage._fetch = lambda: next(results)  # type: ignore[method-assign]
+
+    assert usage._current() is None
+    assert usage._current() == snapshot
 
 
 def test_antigravity_usage_timeout_is_safe(monkeypatch) -> None:

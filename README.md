@@ -28,7 +28,7 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 - Live Agent, Project, Conversation, Message, and Elapsed Time fields
 - Idle weekly Codex usage card with remaining percentage, reset date, and available reset credits
 - Optional Antigravity weekly/five-hour quota card with provider switching
-- Cyberpunk neon usage panels sized for the 320×170 display
+- High-contrast blue Codex and bright-yellow Antigravity cyberpunk usage panels sized for the 320×170 display
 - Multiple project state cycling and notification clearing
 - Device-side Approve and Reject actions for Codex `PermissionRequest`
 - Automatic USB CDC serial discovery and reconnection
@@ -240,8 +240,12 @@ No Wi-Fi credentials or device-side setup portal are required. See [docs/configu
 
 On the usage card, the bottom button returns to the project view. One press
 cycles conversations in the current project; two presses cycle projects. The
-top button uses a short double-click window: a single press opens/refreshes the
+top button uses a 700 ms double-click window: a single press opens/refreshes the
 current provider, while a double press sends `usage_next` and switches provider.
+Codex uses a blue accent and Antigravity uses a bright yellow accent; both retain
+dark panels, thin frames, and scanlines for readability. If Antigravity's
+non-interactive `/usage` output is not quota data, the device still switches to
+`ANTIGRAVITY // USAGE` and shows `AGY UNAVAILABLE`.
 
 The status screen shows a compact last-activity label (`Task started`, `Running
 <tool>`, `Finished <tool>`, or `Task completed`) instead of the full assistant response.

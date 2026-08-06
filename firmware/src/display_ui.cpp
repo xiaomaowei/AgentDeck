@@ -8,17 +8,18 @@ namespace agentdeck {
 namespace {
 
 constexpr uint16_t kBackground = 0x0000;
-constexpr uint16_t kPanel = 0x110F;
-constexpr uint16_t kPanelAlt = 0x200D;
-constexpr uint16_t kMuted = 0x7BEF;
+constexpr uint16_t kPanel = 0x1082;
+constexpr uint16_t kPanelAlt = 0x2104;
+constexpr uint16_t kMuted = 0xBDF7;
 constexpr uint16_t kWhite = 0xFFFF;
-constexpr uint16_t kIdle = 0xB81F;
-constexpr uint16_t kWorking = 0x07FF;
-constexpr uint16_t kMagenta = 0xF81F;
-constexpr uint16_t kWaiting = 0xF81F;
+constexpr uint16_t kIdle = 0x7BEF;
+constexpr uint16_t kCodexBlue = 0x249F;
+constexpr uint16_t kAntigravityYellow = 0xFFE0;
+constexpr uint16_t kWorking = kCodexBlue;
+constexpr uint16_t kWaiting = kAntigravityYellow;
 constexpr uint16_t kCompleted = 0x07E0;
 constexpr uint16_t kError = 0xF800;
-constexpr uint16_t kScanline = 0x1008;
+constexpr uint16_t kScanline = 0x1020;
 constexpr uint32_t kAnimationIntervalMs = 120;
 
 class DisplayDevice : public lgfx::LGFX_Device {
@@ -176,7 +177,7 @@ void DisplayUi::drawHeader() {
 
 void DisplayUi::drawUsageHeader() {
   const bool antigravity = state_.usage_provider == "antigravity";
-  const uint16_t accent = antigravity ? kMagenta : kWorking;
+  const uint16_t accent = antigravity ? kAntigravityYellow : kCodexBlue;
   drawCyberFrame(8, 8, 304, 42, accent);
   gfx_->setFont(&fonts::efontTW_16);
   gfx_->setTextColor(accent);
@@ -208,7 +209,7 @@ void DisplayUi::drawActivity(uint32_t now_ms) {
 
 void DisplayUi::drawIdleUsage() {
   const bool antigravity = state_.usage_provider == "antigravity";
-  const uint16_t accent = antigravity ? kMagenta : kWorking;
+  const uint16_t accent = antigravity ? kAntigravityYellow : kCodexBlue;
   drawCyberFrame(8, 58, 304, 76, accent);
   gfx_->setFont(&fonts::efontTW_16);
   const int8_t weekly = state_.usage_weekly_remaining_percent >= 0
@@ -220,15 +221,15 @@ void DisplayUi::drawIdleUsage() {
     gfx_->print("// QUOTA LINK UNAVAILABLE");
     gfx_->setTextColor(kMuted);
     gfx_->setCursor(18, 108);
-    gfx_->print(truncateText(antigravity ? "AGY CLI OFFLINE / CHECK SETTINGS"
-                                         : "CODEX AUTH OFFLINE",
+    gfx_->print(truncateText(antigravity ? "AGY UNAVAILABLE"
+                                         : "CODEX QUOTA UNAVAILABLE",
                              276, true));
     return;
   }
   drawQuotaBar("WEEKLY", weekly, state_.usage_weekly_refresh_text, 64, accent);
   if (antigravity) {
     drawQuotaBar("5-HOUR", state_.usage_five_hour_remaining_percent,
-                 state_.usage_five_hour_refresh_text, 97, kWorking);
+                 state_.usage_five_hour_refresh_text, 97, accent);
   } else {
     gfx_->setTextColor(kMuted);
     gfx_->setCursor(18, 119);
@@ -277,8 +278,15 @@ void DisplayUi::drawQuotaBar(const String& label, int8_t remaining_percent,
 }
 
 void DisplayUi::drawFooter() {
+  const uint16_t accent = showsUsage()
+                              ? (state_.usage_provider == "antigravity"
+                                     ? kAntigravityYellow
+                                     : kCodexBlue)
+                              : statusColor();
   gfx_->fillRoundRect(8, 138, 148, 25, 6, kPanel);
   gfx_->fillRoundRect(164, 138, 148, 25, 6, kPanel);
+  gfx_->fillRect(8, 138, 148, 2, accent);
+  gfx_->fillRect(164, 138, 148, 2, accent);
   gfx_->setTextColor(kWhite);
   gfx_->setFont(&fonts::efontTW_16);
   const String bottom_text = state_.requires_action ? "BOTTOM OK" : "CHAT / 2x PROJ";

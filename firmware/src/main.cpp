@@ -9,8 +9,8 @@ namespace {
 
 constexpr uint32_t kDebounceMs = 45;
 constexpr uint32_t kProjectDoublePressMs = 350;
-constexpr uint32_t kUsageDoublePressMs = 350;
-constexpr size_t kUsbRxBufferSize = 2048;
+constexpr uint32_t kUsageDoublePressMs = 700;
+constexpr size_t kUsbRxBufferSize = 4096;
 
 agentdeck::DisplayUi display;
 agentdeck::BridgeClient bridge;
