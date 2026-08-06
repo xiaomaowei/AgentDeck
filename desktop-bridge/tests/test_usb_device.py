@@ -1,6 +1,9 @@
+import asyncio
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
+import agentdeck_bridge.server as server_module
 from agentdeck_bridge.models import AgentState, AgentStatus
 from agentdeck_bridge.server import BridgeService
 from agentdeck_bridge.usage import UsageSnapshot
@@ -21,6 +24,15 @@ class FakeUsb:
 class FakeUsage:
     async def current(self) -> UsageSnapshot:
         return UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
+
+
+class CountingUsage(FakeUsage):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def current(self) -> UsageSnapshot:
+        self.calls += 1
+        return await super().current()
 
 
 class FakeAntigravityUsage:
@@ -182,6 +194,29 @@ async def test_usb_reconnect_refreshes_existing_idle_usage_state() -> None:
     assert usb.messages[0]["type"] == "ping"
     assert usb.messages[-1]["type"] == "state"
     assert usb.messages[-1]["payload"]["usage_remaining_percent"] == 74
+
+
+async def test_usage_refresh_loop_refreshes_idle_provider(monkeypatch) -> None:
+    service = BridgeService()
+    usage = CountingUsage()
+    service.usage = usage  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = make_state("one", "C:/work/alpha")
+    state.status = AgentStatus.IDLE
+    await service.store.upsert(state)
+
+    monkeypatch.setattr(server_module, "USAGE_REFRESH_SECONDS", 0.01)
+    task = asyncio.create_task(service._usage_refresh_loop())
+    try:
+        await asyncio.sleep(0.03)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    assert usage.calls >= 1
+    assert usb.messages[-1]["type"] == "state"
 
 
 async def test_usb_usage_next_cycles_provider_and_attaches_antigravity_usage() -> None:

@@ -28,7 +28,7 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 - Live Agent, Project, Conversation, Message, and Elapsed Time fields
 - Idle weekly Codex usage card with remaining percentage, reset date, and available reset credits
 - Optional Antigravity weekly/five-hour quota card with provider switching
-- High-contrast blue Codex and bright-yellow Antigravity cyberpunk usage panels sized for the 320×170 display
+- High-contrast blue Codex and bright-yellow Antigravity usage panels with flat separators, sized for the 320×170 display
 - Multiple project state cycling and notification clearing
 - Device-side Approve and Reject actions for Codex `PermissionRequest`
 - Automatic USB CDC serial discovery and reconnection
@@ -159,13 +159,14 @@ Environment configuration:
 No Wi-Fi credentials, tokens, or passwords belong in the repository.
 
 When the selected Codex project is idle, the Bridge reads the active local Codex
-sign-in to show weekly remaining usage, its reset date, and available usage-reset
-credits on the device. The Bridge keeps only the derived display values in memory;
-it never sends, logs, or stores the sign-in token. If the local sign-in or usage
-service is unavailable, the device shows an unavailable usage card. If `agy` is
-installed and its quota text is parseable, the Antigravity card includes weekly
-and five-hour buckets; otherwise it safely retains the last successful snapshot
-for up to the normal cache window or shows unavailable data.
+sign-in to show weekly remaining usage, reset date, Full reset availability, and
+credits on the device. The Bridge keeps only derived display values in memory; it
+never sends, logs, or stores the sign-in token. Antigravity usage uses a bounded,
+hidden Windows ConPTY session to invoke the real interactive `/usage` command and
+parses only real quota buckets. Successful provider snapshots refresh on a 5-minute
+TTL in the background, while the first request and provider switch refresh immediately.
+If the command is unavailable or times out, the device keeps the selected provider and
+shows explicit unavailable status instead of guessing values.
 
 ## Configure Codex Hooks
 

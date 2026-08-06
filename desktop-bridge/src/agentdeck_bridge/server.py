@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +13,13 @@ from .adapters import AgentAdapter, CodexAdapter
 from .models import AgentState, AgentStatus, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
-from .usage import AntigravityUsage, CodexUsage, UsageProvider, UsageSnapshot
+from .usage import (
+    USAGE_REFRESH_SECONDS,
+    AntigravityUsage,
+    CodexUsage,
+    UsageProvider,
+    UsageSnapshot,
+)
 from .usb_serial import UsbSerialSettings, UsbSerialTransport
 
 
@@ -63,8 +70,23 @@ class BridgeService:
 
     async def _usb_context(self, app: web.Application):
         await self.usb.start()
-        yield
-        await self.usb.stop()
+        refresh_task = asyncio.create_task(self._usage_refresh_loop())
+        try:
+            yield
+        finally:
+            refresh_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresh_task
+            await self.usb.stop()
+
+    async def _usage_refresh_loop(self) -> None:
+        while True:
+            await asyncio.sleep(USAGE_REFRESH_SECONDS)
+            state = await self.store.current()
+            if state is None or state.status is not AgentStatus.IDLE:
+                continue
+            await self._attach_usage(state)
+            await self.broadcast_current()
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -142,6 +164,7 @@ class BridgeService:
         elif action is DeviceAction.USAGE:
             state = await self.store.current()
             if state is not None:
+                self._invalidate_usage_reader()
                 await self._attach_usage(state)
         elif action is DeviceAction.USAGE_NEXT:
             self.usage_provider = (
@@ -151,6 +174,7 @@ class BridgeService:
             )
             state = await self.store.current()
             if state is not None:
+                self._invalidate_usage_reader()
                 await self._attach_usage(state)
         elif action is DeviceAction.CLEAR:
             state = await self.store.clear_current()
@@ -179,6 +203,14 @@ class BridgeService:
         )
         snapshot = await usage_reader.current()
         self._apply_usage_snapshot(state, snapshot)
+
+    def _invalidate_usage_reader(self) -> None:
+        usage_reader = (
+            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
+        )
+        invalidate = getattr(usage_reader, "invalidate", None)
+        if callable(invalidate):
+            invalidate()
 
     def _apply_usage_snapshot(self, state: AgentState, snapshot: UsageSnapshot | None) -> None:
         state.usage_provider = self.usage_provider

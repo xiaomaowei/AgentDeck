@@ -24,14 +24,15 @@ $env:AGENTDECK_APPROVAL_TIMEOUT = "300"
 agentdeck-bridge
 ```
 
-Antigravity usage is optional. When `agy` is on `PATH`, the Bridge uses a bounded
-non-interactive `agy --print "/usage"` runner with an 8-second timeout and a
-60-second in-memory cache for successful snapshots. A failed first read is retried
-on the next request rather than being cached as an authentication failure. To select
-another executable, set
+Antigravity usage is optional. When `agy` is on `PATH`, the Bridge runs a bounded,
+hidden Windows ConPTY session, waits for the interactive prompt, and enters `/usage`.
+The session has a 45-second timeout and successful snapshots use a 5-minute in-memory
+cache. The Bridge refreshes the selected idle provider on that interval, while the
+first request and a provider switch refresh immediately. Failed reads use a short
+retry backoff rather than being treated as authentication failures. To select another executable, set
 `AGENTDECK_ANTIGRAVITY_CLI` to its path. The Bridge never logs or stores the
-account, token, or raw CLI output; if the command is unavailable or does not
-produce parseable quota text, the selected card keeps its provider label and shows
+account, token, or raw CLI output. If `agy` is unavailable, times out, or does not
+produce parseable quota buckets, the selected card keeps its provider label and shows
 `ANTIGRAVITY // USAGE` with `AGY UNAVAILABLE`.
 
 The HTTP listener receives local Codex hooks. Keep it on `127.0.0.1`; the ESP32 does not connect to this port.

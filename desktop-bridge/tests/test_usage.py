@@ -1,5 +1,3 @@
-import subprocess
-
 from agentdeck_bridge.usage import (
     AntigravityUsage,
     CodexUsage,
@@ -84,6 +82,7 @@ async def test_antigravity_usage_keeps_last_snapshot_after_runner_failure() -> N
 
     first = usage._current()
     usage._fetched_at = 0
+    usage._retry_at = 0
     second = usage._current()
 
     assert first is not None
@@ -97,14 +96,11 @@ def test_usage_retries_after_an_empty_first_fetch() -> None:
     usage._fetch = lambda: next(results)  # type: ignore[method-assign]
 
     assert usage._current() is None
+    usage._retry_at = 0
     assert usage._current() == snapshot
 
 
-def test_antigravity_usage_timeout_is_safe(monkeypatch) -> None:
-    def timed_out(*args, **kwargs):
-        raise subprocess.TimeoutExpired(kwargs.get("args", args[0]), 0.01)
-
-    monkeypatch.setattr(subprocess, "run", timed_out)
-    usage = AntigravityUsage(cli="agy", timeout=0.01)
+def test_antigravity_usage_rejects_non_quota_runner_output() -> None:
+    usage = AntigravityUsage(runner=lambda: "The /usage command shows quota information.")
 
     assert usage._fetch() is None

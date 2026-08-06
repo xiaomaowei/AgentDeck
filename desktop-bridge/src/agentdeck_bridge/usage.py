@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import queue
 import re
 import subprocess
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -17,8 +20,10 @@ from typing import Any
 from urllib.request import Request, urlopen
 
 USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
-CACHE_SECONDS = 60.0
-ANTIGRAVITY_TIMEOUT_SECONDS = 8.0
+CACHE_SECONDS = 300.0
+RETRY_SECONDS = 30.0
+ANTIGRAVITY_TIMEOUT_SECONDS = 45.0
+USAGE_REFRESH_SECONDS = 300.0
 ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 WINDOW_RE = re.compile(r"^(weekly|five\s+hour)\s+limit\s+remaining$", re.IGNORECASE)
 PERCENT_RE = re.compile(r"(?<!\d)(\d{1,3}(?:\.\d+)?)\s*%")
@@ -202,18 +207,29 @@ class CodexUsage:
     def __init__(self) -> None:
         self._snapshot: UsageSnapshot | None = None
         self._fetched_at = 0.0
+        self._retry_at = 0.0
 
     async def current(self) -> UsageSnapshot | None:
         return await asyncio.to_thread(self._current)
 
     def _current(self) -> UsageSnapshot | None:
-        if monotonic() - self._fetched_at < CACHE_SECONDS:
+        now = monotonic()
+        if now - self._fetched_at < CACHE_SECONDS:
+            return self._snapshot
+        if now < self._retry_at:
             return self._snapshot
         snapshot = self._fetch()
         if snapshot is not None:
             self._snapshot = snapshot
-            self._fetched_at = monotonic()
+            self._fetched_at = now
+            self._retry_at = 0.0
+        else:
+            self._retry_at = now + RETRY_SECONDS
         return self._snapshot
+
+    def invalidate(self) -> None:
+        self._fetched_at = 0.0
+        self._retry_at = 0.0
 
     @staticmethod
     def _fetch() -> UsageSnapshot | None:
@@ -232,7 +248,7 @@ class CodexUsage:
 
 
 class AntigravityUsage:
-    """Reads Antigravity quota through a bounded, non-interactive subprocess."""
+    """Reads Antigravity quota through a bounded hidden Windows ConPTY session."""
 
     def __init__(
         self,
@@ -245,18 +261,29 @@ class AntigravityUsage:
         self._runner = runner
         self._snapshot: UsageSnapshot | None = None
         self._fetched_at = 0.0
+        self._retry_at = 0.0
 
     async def current(self) -> UsageSnapshot | None:
         return await asyncio.to_thread(self._current)
 
     def _current(self) -> UsageSnapshot | None:
-        if monotonic() - self._fetched_at < CACHE_SECONDS:
+        now = monotonic()
+        if now - self._fetched_at < CACHE_SECONDS:
+            return self._snapshot
+        if now < self._retry_at:
             return self._snapshot
         snapshot = self._fetch()
         if snapshot is not None:
             self._snapshot = snapshot
-            self._fetched_at = monotonic()
+            self._fetched_at = now
+            self._retry_at = 0.0
+        else:
+            self._retry_at = now + RETRY_SECONDS
         return self._snapshot
+
+    def invalidate(self) -> None:
+        self._fetched_at = 0.0
+        self._retry_at = 0.0
 
     def _fetch(self) -> UsageSnapshot | None:
         try:
@@ -266,27 +293,75 @@ class AntigravityUsage:
             return None
 
     def _run_cli(self) -> str:
-        command: Sequence[str] = (
-            self.cli,
-            "--print",
-            "/usage",
-            "--output-format",
-            "text",
-            "--print-timeout",
-            f"{self.timeout:g}s",
-        )
+        if os.name != "nt":
+            return ""
+        try:
+            from winpty import PtyProcess
+        except ImportError:
+            return ""
+
         env = os.environ.copy()
         env["AGY_CLI_HIDE_ACCOUNT_INFO"] = "1"
-        kwargs: dict[str, Any] = {
-            "capture_output": True,
-            "text": True,
-            "encoding": "utf-8",
-            "errors": "replace",
-            "timeout": self.timeout,
-            "check": False,
-            "env": env,
-        }
-        if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        completed = subprocess.run(command, **kwargs)
-        return completed.stdout if completed.returncode == 0 else ""
+        project_root = Path(__file__).resolve().parents[3]
+        cwd = Path(os.environ.get("AGENTDECK_ANTIGRAVITY_CWD", project_root))
+        process = PtyProcess.spawn(
+            self.cli,
+            cwd=str(cwd),
+            env=env,
+            dimensions=(80, 160),
+        )
+        chunks: queue.Queue[str | None] = queue.Queue()
+
+        def read_output() -> None:
+            try:
+                while process.isalive():
+                    chunks.put(process.read(4096))
+            except (EOFError, OSError, RuntimeError):
+                pass
+            finally:
+                chunks.put(None)
+
+        reader = threading.Thread(target=read_output, name="agentdeck-agy-reader", daemon=True)
+        reader.start()
+        output = ""
+        trust_sent = False
+        usage_sent = False
+        ready_after = monotonic() + 4.0
+        deadline = monotonic() + self.timeout
+        try:
+            while monotonic() < deadline:
+                try:
+                    chunk = chunks.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                if chunk is None:
+                    break
+                output += chunk
+                plain = _strip_terminal_control(output)
+                if not trust_sent and "Do you trust the contents of this project?" in plain:
+                    process.write("\r")
+                    trust_sent = True
+                    ready_after = monotonic() + 4.0
+                if (
+                    not usage_sent
+                    and monotonic() >= ready_after
+                    and "? for shortcuts" in plain
+                    and "Models & Quota" not in plain[-2000:]
+                ):
+                    process.write("/usage")
+                    threading.Event().wait(0.2)
+                    process.write("\r")
+                    usage_sent = True
+                if usage_sent:
+                    snapshot = parse_antigravity_usage(output)
+                    has_complete_windows = (
+                        "Five Hour Limit Remaining" in plain
+                        or plain.count("Weekly Limit Remaining") >= 2
+                    )
+                    if snapshot is not None and has_complete_windows:
+                        break
+        finally:
+            with suppress(OSError, RuntimeError):
+                process.terminate()
+            reader.join(timeout=1.0)
+        return output
