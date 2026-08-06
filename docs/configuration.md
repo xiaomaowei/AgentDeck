@@ -24,4 +24,11 @@ $env:AGENTDECK_APPROVAL_TIMEOUT = "300"
 agentdeck-bridge
 ```
 
+Antigravity usage is optional. When `agy` is on `PATH`, the Bridge uses a bounded
+non-interactive `agy --print "/usage"` runner with an 8-second timeout and a
+60-second in-memory cache. To select another executable, set
+`AGENTDECK_ANTIGRAVITY_CLI` to its path. The Bridge never logs or stores the
+account, token, or raw CLI output; if the command is unavailable or does not
+produce parseable quota text, the selected card shows unavailable data.
+
 The HTTP listener receives local Codex hooks. Keep it on `127.0.0.1`; the ESP32 does not connect to this port.

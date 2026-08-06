@@ -7,15 +7,18 @@
 namespace agentdeck {
 namespace {
 
-constexpr uint16_t kBackground = 0x0841;
-constexpr uint16_t kPanel = 0x1082;
-constexpr uint16_t kMuted = 0x8C71;
+constexpr uint16_t kBackground = 0x0000;
+constexpr uint16_t kPanel = 0x110F;
+constexpr uint16_t kPanelAlt = 0x200D;
+constexpr uint16_t kMuted = 0x7BEF;
 constexpr uint16_t kWhite = 0xFFFF;
-constexpr uint16_t kIdle = 0x8410;
-constexpr uint16_t kWorking = 0x249F;
-constexpr uint16_t kWaiting = 0xFDC0;
-constexpr uint16_t kCompleted = 0x3666;
-constexpr uint16_t kError = 0xF986;
+constexpr uint16_t kIdle = 0xB81F;
+constexpr uint16_t kWorking = 0x07FF;
+constexpr uint16_t kMagenta = 0xF81F;
+constexpr uint16_t kWaiting = 0xF81F;
+constexpr uint16_t kCompleted = 0x07E0;
+constexpr uint16_t kError = 0xF800;
+constexpr uint16_t kScanline = 0x1008;
 constexpr uint32_t kAnimationIntervalMs = 120;
 
 class DisplayDevice : public lgfx::LGFX_Device {
@@ -140,6 +143,9 @@ void DisplayUi::tick(uint32_t now_ms) {
 
 void DisplayUi::drawScreen(uint32_t now_ms) {
   gfx_->fillScreen(kBackground);
+  for (int16_t y = 2; y < 170; y += 8) {
+    gfx_->drawFastHLine(0, y, 320, kScanline);
+  }
   if (showsUsage()) {
     drawUsageHeader();
     drawIdleUsage();
@@ -169,14 +175,22 @@ void DisplayUi::drawHeader() {
 }
 
 void DisplayUi::drawUsageHeader() {
-  gfx_->fillRoundRect(8, 8, 304, 48, 8, kPanel);
+  const bool antigravity = state_.usage_provider == "antigravity";
+  const uint16_t accent = antigravity ? kMagenta : kWorking;
+  drawCyberFrame(8, 8, 304, 42, accent);
   gfx_->setFont(&fonts::efontTW_16);
-  gfx_->setTextColor(kWhite);
+  gfx_->setTextColor(accent);
   gfx_->setCursor(18, 24);
-  gfx_->print("CODEX USAGE");
+  gfx_->print(antigravity ? "ANTIGRAVITY // USAGE" : "CODEX // USAGE");
   gfx_->setTextColor(kMuted);
   gfx_->setCursor(18, 47);
-  gfx_->print("ACCOUNT LIMIT");
+  const String model = truncateText(state_.usage_model_label, 108, true);
+  if (!model.isEmpty()) {
+    gfx_->setCursor(312 - gfx_->textWidth(model), 47);
+    gfx_->print(model);
+  } else {
+    gfx_->print(antigravity ? "MODEL QUOTA" : "ACCOUNT LIMIT");
+  }
 }
 
 void DisplayUi::drawActivity(uint32_t now_ms) {
@@ -193,43 +207,73 @@ void DisplayUi::drawActivity(uint32_t now_ms) {
 }
 
 void DisplayUi::drawIdleUsage() {
-  gfx_->fillRoundRect(8, 62, 304, 72, 8, kPanel);
+  const bool antigravity = state_.usage_provider == "antigravity";
+  const uint16_t accent = antigravity ? kMagenta : kWorking;
+  drawCyberFrame(8, 58, 304, 76, accent);
   gfx_->setFont(&fonts::efontTW_16);
-  gfx_->setTextColor(kWhite);
-  gfx_->setCursor(18, 71);
-  gfx_->print("WEEKLY USAGE LIMIT");
-
-  if (state_.usage_remaining_percent < 0) {
+  const int8_t weekly = state_.usage_weekly_remaining_percent >= 0
+                            ? state_.usage_weekly_remaining_percent
+                            : state_.usage_remaining_percent;
+  if (weekly < 0) {
+    gfx_->setTextColor(accent);
+    gfx_->setCursor(18, 88);
+    gfx_->print("// QUOTA LINK UNAVAILABLE");
     gfx_->setTextColor(kMuted);
-    gfx_->setCursor(18, 98);
-    gfx_->print("Usage information unavailable");
+    gfx_->setCursor(18, 108);
+    gfx_->print(truncateText(antigravity ? "AGY CLI OFFLINE / CHECK SETTINGS"
+                                         : "CODEX AUTH OFFLINE",
+                             276, true));
     return;
   }
-
-  constexpr int16_t kBarX = 18;
-  constexpr int16_t kBarY = 89;
-  constexpr int16_t kBarWidth = 190;
-  gfx_->fillRoundRect(kBarX, kBarY, kBarWidth, 10, 5, kBackground);
-  const int16_t fill_width =
-      static_cast<int16_t>(kBarWidth * state_.usage_remaining_percent / 100);
-  if (fill_width > 0) {
-    gfx_->fillRoundRect(kBarX, kBarY, fill_width, 10, 5, kCompleted);
+  drawQuotaBar("WEEKLY", weekly, state_.usage_weekly_refresh_text, 64, accent);
+  if (antigravity) {
+    drawQuotaBar("5-HOUR", state_.usage_five_hour_remaining_percent,
+                 state_.usage_five_hour_refresh_text, 97, kWorking);
+  } else {
+    gfx_->setTextColor(kMuted);
+    gfx_->setCursor(18, 119);
+    gfx_->print("RESET " + state_.usage_reset_date);
+    gfx_->setTextColor(kCompleted);
+    gfx_->setCursor(178, 119);
+    gfx_->print("CREDIT ");
+    gfx_->print(String(state_.usage_reset_available));
   }
-  gfx_->setTextColor(kWhite);
-  gfx_->setCursor(222, 86);
-  gfx_->print(String(state_.usage_remaining_percent) + "% LEFT");
+}
 
-  gfx_->setTextColor(kMuted);
-  gfx_->setCursor(18, 107);
-  gfx_->print("RESETS " + state_.usage_reset_date);
-  gfx_->drawFastHLine(18, 119, 276, kBackground);
+void DisplayUi::drawCyberFrame(int16_t x, int16_t y, int16_t width,
+                               int16_t height, uint16_t accent) {
+  gfx_->fillRect(x, y, width, height, kPanel);
+  gfx_->drawRect(x, y, width, height, accent);
+  gfx_->drawFastHLine(x + 8, y + 3, width - 16, kPanelAlt);
+  gfx_->fillRect(x, y, 12, 2, accent);
+  gfx_->fillRect(x + width - 20, y + height - 2, 20, 2, accent);
+}
+
+void DisplayUi::drawQuotaBar(const String& label, int8_t remaining_percent,
+                             const String& refresh_text, int16_t top,
+                             uint16_t accent) {
+  gfx_->setFont(&fonts::efontTW_16);
+  gfx_->setTextColor(accent);
+  gfx_->setCursor(18, top);
+  gfx_->print(label);
+  if (remaining_percent < 0) {
+    gfx_->setTextColor(kMuted);
+    gfx_->setCursor(88, top);
+    gfx_->print("N/A");
+    return;
+  }
+  constexpr int16_t kBarX = 18;
+  constexpr int16_t kBarWidth = 190;
+  gfx_->fillRect(kBarX, top + 8, kBarWidth, 7, kBackground);
+  const int16_t fill_width =
+      static_cast<int16_t>(kBarWidth * remaining_percent / 100);
+  if (fill_width > 0) gfx_->fillRect(kBarX, top + 8, fill_width, 7, accent);
   gfx_->setTextColor(kWhite);
-  gfx_->setCursor(18, 126);
-  gfx_->print("USAGE RESET CREDIT");
-  gfx_->fillRoundRect(196, 120, 98, 20, 8, kCompleted);
-  gfx_->setTextColor(kBackground);
-  gfx_->setCursor(202, 124);
-  gfx_->print(String(state_.usage_reset_available) + " AVAILABLE");
+  gfx_->setCursor(216, top + 2);
+  gfx_->print(String(remaining_percent) + "%");
+  gfx_->setTextColor(kMuted);
+  gfx_->setCursor(18, top + 20);
+  gfx_->print(truncateText(refresh_text, 276, true));
 }
 
 void DisplayUi::drawFooter() {
@@ -238,7 +282,7 @@ void DisplayUi::drawFooter() {
   gfx_->setTextColor(kWhite);
   gfx_->setFont(&fonts::efontTW_16);
   const String bottom_text = state_.requires_action ? "BOTTOM OK" : "CHAT / 2x PROJ";
-  const String top_text = state_.requires_action ? "TOP NO" : "TOP USAGE";
+  const String top_text = state_.requires_action ? "TOP NO" : "TOP 1x VIEW 2x SWAP";
   gfx_->setCursor(8 + (148 - gfx_->textWidth(bottom_text)) / 2, 145);
   gfx_->print(bottom_text);
   gfx_->setCursor(164 + (148 - gfx_->textWidth(top_text)) / 2, 145);

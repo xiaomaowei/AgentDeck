@@ -12,7 +12,7 @@ from .adapters import AgentAdapter, CodexAdapter
 from .models import AgentState, AgentStatus, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
-from .usage import CodexUsage
+from .usage import AntigravityUsage, CodexUsage, UsageProvider, UsageSnapshot
 from .usb_serial import UsbSerialSettings, UsbSerialTransport
 
 
@@ -31,6 +31,8 @@ class BridgeService:
         self.store = StateStore()
         self.approvals = ApprovalBroker()
         self.usage = CodexUsage()
+        self.antigravity_usage = AntigravityUsage()
+        self.usage_provider = UsageProvider.CODEX
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
         self.usb = UsbSerialTransport(
             self._handle_usb_message,
@@ -138,6 +140,15 @@ class BridgeService:
             state = await self.store.current()
             if state is not None:
                 await self._attach_usage(state)
+        elif action is DeviceAction.USAGE_NEXT:
+            self.usage_provider = (
+                UsageProvider.ANTIGRAVITY
+                if self.usage_provider == UsageProvider.CODEX
+                else UsageProvider.CODEX
+            )
+            state = await self.store.current()
+            if state is not None:
+                await self._attach_usage(state)
         elif action is DeviceAction.CLEAR:
             state = await self.store.clear_current()
             if state is not None:
@@ -160,14 +171,40 @@ class BridgeService:
             await self._attach_usage(state)
 
     async def _attach_usage(self, state: AgentState) -> None:
-        if state.agent != "codex":
-            return
-        snapshot = await self.usage.current()
+        usage_reader = (
+            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
+        )
+        snapshot = await usage_reader.current()
+        self._apply_usage_snapshot(state, snapshot)
+
+    def _apply_usage_snapshot(self, state: AgentState, snapshot: UsageSnapshot | None) -> None:
+        state.usage_provider = self.usage_provider
+        state.usage_model_label = None
+        state.usage_remaining_percent = None
+        state.usage_reset_date = None
+        state.usage_reset_available = None
+        state.usage_weekly_remaining_percent = None
+        state.usage_weekly_refresh_text = None
+        state.usage_five_hour_remaining_percent = None
+        state.usage_five_hour_refresh_text = None
+        state.usage_buckets = ()
         if snapshot is None:
             return
+        state.usage_model_label = snapshot.model_label or None
         state.usage_remaining_percent = snapshot.remaining_percent
-        state.usage_reset_date = snapshot.reset_date
-        state.usage_reset_available = snapshot.reset_available
+        state.usage_reset_date = snapshot.reset_date or None
+        state.usage_reset_available = (
+            snapshot.reset_available if self.usage_provider == UsageProvider.CODEX else None
+        )
+        state.usage_weekly_remaining_percent = (
+            snapshot.weekly_remaining_percent
+            if snapshot.weekly_remaining_percent is not None
+            else snapshot.remaining_percent
+        )
+        state.usage_weekly_refresh_text = snapshot.weekly_refresh_text or None
+        state.usage_five_hour_remaining_percent = snapshot.five_hour_remaining_percent
+        state.usage_five_hour_refresh_text = snapshot.five_hour_refresh_text or None
+        state.usage_buckets = snapshot.buckets
 
 
 def create_app(settings: BridgeSettings | None = None) -> web.Application:

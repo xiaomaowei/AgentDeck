@@ -27,6 +27,8 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 - Dark, high-contrast 320×170 landscape UI with status animations
 - Live Agent, Project, Conversation, Message, and Elapsed Time fields
 - Idle weekly Codex usage card with remaining percentage, reset date, and available reset credits
+- Optional Antigravity weekly/five-hour quota card with provider switching
+- Cyberpunk neon usage panels sized for the 320×170 display
 - Multiple project state cycling and notification clearing
 - Device-side Approve and Reject actions for Codex `PermissionRequest`
 - Automatic USB CDC serial discovery and reconnection
@@ -152,6 +154,7 @@ Environment configuration:
 | `AGENTDECK_HOOK_TIMEOUT` | `310` | Hook HTTP client timeout in seconds |
 | `AGENTDECK_SERIAL_PORT` | auto | Optional explicit port such as `COM3` |
 | `AGENTDECK_SERIAL_BAUD` | `115200` | USB CDC serial baud rate |
+| `AGENTDECK_ANTIGRAVITY_CLI` | `agy` | Optional Antigravity CLI executable used for usage refresh |
 
 No Wi-Fi credentials, tokens, or passwords belong in the repository.
 
@@ -159,7 +162,10 @@ When the selected Codex project is idle, the Bridge reads the active local Codex
 sign-in to show weekly remaining usage, its reset date, and available usage-reset
 credits on the device. The Bridge keeps only the derived display values in memory;
 it never sends, logs, or stores the sign-in token. If the local sign-in or usage
-service is unavailable, the device keeps its normal idle screen.
+service is unavailable, the device shows an unavailable usage card. If `agy` is
+installed and its quota text is parseable, the Antigravity card includes weekly
+and five-hour buckets; otherwise it safely retains the last successful snapshot
+for up to the normal cache window or shows unavailable data.
 
 ## Configure Codex Hooks
 
@@ -229,11 +235,13 @@ No Wi-Fi credentials or device-side setup portal are required. See [docs/configu
 
 | Screen mode | Bottom button (GPIO0) | Top button (GPIO14) |
 | --- | --- | --- |
-| Normal | One press: next conversation; two presses: next project | Show usage information |
+| Normal | One press: next conversation; two presses: next project | One press: show usage; double press: switch Codex/Antigravity |
 | Approval | Approve/Confirm | Reject/Cancel |
 
 On the usage card, the bottom button returns to the project view. One press
-cycles conversations in the current project; two presses cycle projects.
+cycles conversations in the current project; two presses cycle projects. The
+top button uses a short double-click window: a single press opens/refreshes the
+current provider, while a double press sends `usage_next` and switches provider.
 
 The status screen shows a compact last-activity label (`Task started`, `Running
 <tool>`, `Finished <tool>`, or `Task completed`) instead of the full assistant response.

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .usage import UsageBucket
+
 
 class AgentStatus(StrEnum):
     IDLE = "idle"
@@ -22,6 +24,7 @@ class DeviceAction(StrEnum):
     NEXT = "next"
     NEXT_PROJECT = "next_project"
     USAGE = "usage"
+    USAGE_NEXT = "usage_next"
     CLEAR = "clear"
     APPROVE = "approve"
     REJECT = "reject"
@@ -41,6 +44,13 @@ class AgentState:
     usage_remaining_percent: int | None = None
     usage_reset_date: str | None = None
     usage_reset_available: int | None = None
+    usage_provider: str | None = None
+    usage_model_label: str | None = None
+    usage_weekly_remaining_percent: int | None = None
+    usage_weekly_refresh_text: str | None = None
+    usage_five_hour_remaining_percent: int | None = None
+    usage_five_hour_refresh_text: str | None = None
+    usage_buckets: tuple[UsageBucket, ...] = ()
     requires_action: bool = False
     actions: tuple[DeviceAction, ...] = ()
     target_id: str | None = None
@@ -76,6 +86,20 @@ class AgentState:
             payload["usage_reset_date"] = self.usage_reset_date
         if self.usage_reset_available is not None:
             payload["usage_reset_available"] = self.usage_reset_available
+        if self.usage_provider is not None:
+            payload["usage_provider"] = self.usage_provider
+        if self.usage_model_label is not None:
+            payload["usage_model_label"] = self.usage_model_label
+        if self.usage_weekly_remaining_percent is not None:
+            payload["usage_weekly_remaining_percent"] = self.usage_weekly_remaining_percent
+        if self.usage_weekly_refresh_text is not None:
+            payload["usage_weekly_refresh_text"] = self.usage_weekly_refresh_text
+        if self.usage_five_hour_remaining_percent is not None:
+            payload["usage_five_hour_remaining_percent"] = self.usage_five_hour_remaining_percent
+        if self.usage_five_hour_refresh_text is not None:
+            payload["usage_five_hour_refresh_text"] = self.usage_five_hour_refresh_text
+        if self.usage_buckets:
+            payload["usage_buckets"] = [bucket.payload() for bucket in self.usage_buckets]
         return payload
 
 

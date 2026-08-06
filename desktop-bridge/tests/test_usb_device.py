@@ -23,6 +23,21 @@ class FakeUsage:
         return UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
 
 
+class FakeAntigravityUsage:
+    async def current(self) -> UsageSnapshot:
+        return UsageSnapshot(
+            remaining_percent=96,
+            reset_date="",
+            reset_available=0,
+            provider="antigravity",
+            model_label="Gemini Flash",
+            weekly_remaining_percent=96,
+            weekly_refresh_text="Refreshes in 141h 33m",
+            five_hour_remaining_percent=78,
+            five_hour_refresh_text="Refreshes in 4m",
+        )
+
+
 def make_state(session_id: str, project_id: str) -> AgentState:
     return AgentState(
         agent="codex",
@@ -144,3 +159,29 @@ async def test_usb_usage_action_adds_usage_to_active_state() -> None:
     )
 
     assert state.payload()["usage_remaining_percent"] == 74
+
+
+async def test_usb_usage_next_cycles_provider_and_attaches_antigravity_usage() -> None:
+    service = BridgeService()
+    service.usage = FakeUsage()  # type: ignore[assignment]
+    service.antigravity_usage = FakeAntigravityUsage()  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+    state = await service.store.upsert(make_state("one", "C:/work/alpha"))
+
+    await service._handle_usb_message(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "action-1",
+            "timestamp": None,
+            "payload": {"action": "usage_next", "target_id": None},
+        }
+    )
+
+    payload = state.payload()
+    assert service.usage_provider == "antigravity"
+    assert payload["usage_provider"] == "antigravity"
+    assert payload["usage_weekly_remaining_percent"] == 96
+    assert payload["usage_five_hour_remaining_percent"] == 78
+    assert usb.messages[0]["payload"]["action"] == "usage_next"
