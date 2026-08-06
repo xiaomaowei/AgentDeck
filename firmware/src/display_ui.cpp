@@ -261,18 +261,18 @@ void DisplayUi::drawQuotaBar(const String& label, int8_t remaining_percent,
   gfx_->print(percent);
   if (remaining_percent < 0) {
     gfx_->setTextColor(kMuted);
-    gfx_->setCursor(18, top + 20);
+    gfx_->setCursor(18, top + 25);
     gfx_->print("No quota data");
     return;
   }
   constexpr int16_t kBarX = 18;
   constexpr int16_t kBarWidth = 284;
-  gfx_->fillRect(kBarX, top + 8, kBarWidth, 7, kBackground);
+  gfx_->fillRect(kBarX, top + 16, kBarWidth, 7, kBackground);
   const int16_t fill_width =
       static_cast<int16_t>(kBarWidth * remaining_percent / 100);
-  if (fill_width > 0) gfx_->fillRect(kBarX, top + 8, fill_width, 7, accent);
+  if (fill_width > 0) gfx_->fillRect(kBarX, top + 16, fill_width, 7, accent);
   gfx_->setTextColor(kMuted);
-  gfx_->setCursor(18, top + 20);
+  gfx_->setCursor(18, top + 25);
   gfx_->print(truncateText(refresh_text, 276, true));
 }
 
