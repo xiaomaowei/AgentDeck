@@ -229,20 +229,21 @@ void DisplayUi::drawIdleUsage() {
   }
   drawQuotaBar("WEEKLY", weekly, state_.usage_weekly_refresh_text, 56, accent);
   if (antigravity) {
+    gfx_->drawFastHLine(18, 94, 284, kPanelAlt);
     drawQuotaBar("5-HOUR", state_.usage_five_hour_remaining_percent,
-                 state_.usage_five_hour_refresh_text, 94, accent);
+                 state_.usage_five_hour_refresh_text, 100, accent);
   } else {
-    gfx_->drawFastHLine(18, 91, 284, kPanelAlt);
+    gfx_->drawFastHLine(18, 94, 284, kPanelAlt);
     gfx_->setTextColor(kMuted);
-    gfx_->setCursor(18, 105);
+    gfx_->setCursor(18, 100);
     gfx_->print("RESET " + state_.usage_reset_date);
     const String available =
         "AVAILABLE " + String(state_.usage_reset_available) + "x";
     gfx_->setTextColor(kCompleted);
-    gfx_->setCursor(312 - gfx_->textWidth(available), 105);
+    gfx_->setCursor(312 - gfx_->textWidth(available), 100);
     gfx_->print(available);
     gfx_->setTextColor(kMuted);
-    gfx_->setCursor(18, 124);
+    gfx_->setCursor(18, 118);
     gfx_->print("FULL RESET N/A");
   }
 }
