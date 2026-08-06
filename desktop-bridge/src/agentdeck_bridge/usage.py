@@ -206,7 +206,7 @@ class CodexUsage:
 
     def __init__(self) -> None:
         self._snapshot: UsageSnapshot | None = None
-        self._fetched_at = 0.0
+        self._fetched_at: float | None = None
         self._retry_at = 0.0
 
     async def current(self) -> UsageSnapshot | None:
@@ -214,7 +214,7 @@ class CodexUsage:
 
     def _current(self) -> UsageSnapshot | None:
         now = monotonic()
-        if now - self._fetched_at < CACHE_SECONDS:
+        if self._fetched_at is not None and now - self._fetched_at < CACHE_SECONDS:
             return self._snapshot
         if now < self._retry_at:
             return self._snapshot
@@ -228,7 +228,7 @@ class CodexUsage:
         return self._snapshot
 
     def invalidate(self) -> None:
-        self._fetched_at = 0.0
+        self._fetched_at = None
         self._retry_at = 0.0
 
     @staticmethod
@@ -260,7 +260,7 @@ class AntigravityUsage:
         self.timeout = timeout
         self._runner = runner
         self._snapshot: UsageSnapshot | None = None
-        self._fetched_at = 0.0
+        self._fetched_at: float | None = None
         self._retry_at = 0.0
 
     async def current(self) -> UsageSnapshot | None:
@@ -268,7 +268,7 @@ class AntigravityUsage:
 
     def _current(self) -> UsageSnapshot | None:
         now = monotonic()
-        if now - self._fetched_at < CACHE_SECONDS:
+        if self._fetched_at is not None and now - self._fetched_at < CACHE_SECONDS:
             return self._snapshot
         if now < self._retry_at:
             return self._snapshot
@@ -282,7 +282,7 @@ class AntigravityUsage:
         return self._snapshot
 
     def invalidate(self) -> None:
-        self._fetched_at = 0.0
+        self._fetched_at = None
         self._retry_at = 0.0
 
     def _fetch(self) -> UsageSnapshot | None:
