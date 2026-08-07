@@ -9,7 +9,8 @@ namespace {
 
 constexpr uint32_t kDebounceMs = 45;
 constexpr uint32_t kProjectDoublePressMs = 350;
-constexpr size_t kUsbRxBufferSize = 2048;
+constexpr uint32_t kUsageDoublePressMs = 700;
+constexpr size_t kUsbRxBufferSize = 4096;
 
 agentdeck::DisplayUi display;
 agentdeck::BridgeClient bridge;
@@ -17,6 +18,8 @@ agentdeck::AgentState current_state;
 bool was_connected = false;
 bool bottom_press_pending = false;
 uint32_t bottom_press_at = 0;
+bool top_press_pending = false;
+uint32_t top_press_at = 0;
 
 struct Button {
   explicit Button(uint8_t button_pin) : pin(button_pin) {}
@@ -58,6 +61,20 @@ void handleButtons(uint32_t now_ms) {
     bridge.sendAction("next");
   }
   if (pressed(right_button, now_ms)) {
+    if (current_state.requires_action) {
+      top_press_pending = false;
+      bridge.sendAction("reject", current_state.target_id);
+    } else if (top_press_pending && now_ms - top_press_at <= kUsageDoublePressMs) {
+      top_press_pending = false;
+      display.showUsageScreen();
+      bridge.sendAction("usage_next");
+    } else {
+      top_press_pending = true;
+      top_press_at = now_ms;
+    }
+  }
+  if (top_press_pending && now_ms - top_press_at > kUsageDoublePressMs) {
+    top_press_pending = false;
     if (current_state.requires_action) {
       bridge.sendAction("reject", current_state.target_id);
     } else {

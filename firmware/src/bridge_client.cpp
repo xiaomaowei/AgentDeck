@@ -7,7 +7,7 @@
 namespace agentdeck {
 namespace {
 
-constexpr size_t kMaxMessageSize = 2048;
+constexpr size_t kMaxMessageSize = 4096;
 
 }  // namespace
 
@@ -70,7 +70,7 @@ void BridgeClient::sendPing() {
 }
 
 void BridgeClient::handleMessage(const String& message) {
-  StaticJsonDocument<1024> document;
+  StaticJsonDocument<4096> document;
   if (deserializeJson(document, message) != DeserializationError::Ok ||
       document["version"] != "1.0") {
     return;
@@ -100,6 +100,12 @@ void BridgeClient::handleMessage(const String& message) {
   state.usage_remaining_percent = payload["usage_remaining_percent"] | -1;
   state.usage_reset_date = payload["usage_reset_date"] | "";
   state.usage_reset_available = payload["usage_reset_available"] | -1;
+  state.usage_provider = payload["usage_provider"] | "";
+  state.usage_model_label = payload["usage_model_label"] | "";
+  state.usage_weekly_remaining_percent = payload["usage_weekly_remaining_percent"] | -1;
+  state.usage_weekly_refresh_text = payload["usage_weekly_refresh_text"] | "";
+  state.usage_five_hour_remaining_percent = payload["usage_five_hour_remaining_percent"] | -1;
+  state.usage_five_hour_refresh_text = payload["usage_five_hour_refresh_text"] | "";
   if (callback_) callback_(state);
 }
 

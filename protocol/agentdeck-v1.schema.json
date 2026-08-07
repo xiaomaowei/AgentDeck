@@ -59,7 +59,27 @@
         "conversation_tokens": { "type": ["integer", "null"], "minimum": 0 },
         "usage_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
         "usage_reset_date": { "type": "string", "maxLength": 16 },
-        "usage_reset_available": { "type": "integer", "minimum": 0 }
+        "usage_reset_available": { "type": "integer", "minimum": 0 },
+        "usage_provider": { "enum": ["codex", "antigravity"] },
+        "usage_model_label": { "type": "string", "maxLength": 64 },
+        "usage_weekly_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "usage_weekly_refresh_text": { "type": "string", "maxLength": 64 },
+        "usage_five_hour_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "usage_five_hour_refresh_text": { "type": "string", "maxLength": 64 },
+        "usage_buckets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["label", "remaining_percent"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "refresh_text": { "type": "string", "maxLength": 64 }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "additionalProperties": false
     },
@@ -73,7 +93,7 @@
               "type": "object",
               "required": ["action"],
               "properties": {
-                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "clear", "approve", "reject"] },
+                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "usage_next", "clear", "approve", "reject"] },
                 "target_id": { "type": ["string", "null"] }
               },
               "additionalProperties": false
@@ -93,7 +113,7 @@
               "required": ["accepted", "action"],
               "properties": {
                 "accepted": { "type": "boolean" },
-                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "clear", "approve", "reject"] }
+                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "usage_next", "clear", "approve", "reject"] }
               },
               "additionalProperties": false
             }

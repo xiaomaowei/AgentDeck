@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,7 +14,13 @@ from .adapters import AgentAdapter, CodexAdapter
 from .models import AgentState, AgentStatus, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
-from .usage import CodexUsage
+from .usage import (
+    USAGE_REFRESH_SECONDS,
+    AntigravityUsage,
+    CodexUsage,
+    UsageProvider,
+    UsageSnapshot,
+)
 from .usb_serial import UsbSerialSettings, UsbSerialTransport
 
 
@@ -33,6 +40,8 @@ class BridgeService:
         self.store = StateStore()
         self.approvals = ApprovalBroker()
         self.usage = CodexUsage()
+        self.antigravity_usage = AntigravityUsage()
+        self.usage_provider = UsageProvider.CODEX
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
         self._dashboard_subscribers: set[asyncio.Queue[str]] = set()
         self.usb = UsbSerialTransport(
@@ -109,9 +118,24 @@ class BridgeService:
     async def _usb_context(self, app: web.Application):
         if self.settings.usb_enabled:
             await self.usb.start()
-        yield
-        if self.settings.usb_enabled:
-            await self.usb.stop()
+        refresh_task = asyncio.create_task(self._usage_refresh_loop())
+        try:
+            yield
+        finally:
+            refresh_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresh_task
+            if self.settings.usb_enabled:
+                await self.usb.stop()
+
+    async def _usage_refresh_loop(self) -> None:
+        while True:
+            await asyncio.sleep(USAGE_REFRESH_SECONDS)
+            state = await self.store.current()
+            if state is None or state.status is not AgentStatus.IDLE:
+                continue
+            await self._attach_usage(state)
+            await self.broadcast_current()
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -175,6 +199,9 @@ class BridgeService:
 
     async def _usb_connected(self) -> None:
         await self.usb.send_json(envelope("ping", {}))
+        state = await self.store.current()
+        if state is not None:
+            await self._attach_idle_usage(state)
         await self.broadcast_current()
 
     async def _handle_device_message(self, data: Any) -> None:
@@ -210,6 +237,19 @@ class BridgeService:
         elif action is DeviceAction.USAGE:
             state = await self.store.current()
             if state is not None:
+                self._invalidate_usage_reader()
+                await self._attach_usage(state)
+                return True
+            return False
+        elif action is DeviceAction.USAGE_NEXT:
+            self.usage_provider = (
+                UsageProvider.ANTIGRAVITY
+                if self.usage_provider == UsageProvider.CODEX
+                else UsageProvider.CODEX
+            )
+            state = await self.store.current()
+            if state is not None:
+                self._invalidate_usage_reader()
                 await self._attach_usage(state)
                 return True
             return False
@@ -258,14 +298,48 @@ class BridgeService:
             await self._attach_usage(state)
 
     async def _attach_usage(self, state: AgentState) -> None:
-        if state.agent != "codex":
-            return
-        snapshot = await self.usage.current()
+        usage_reader = (
+            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
+        )
+        snapshot = await usage_reader.current()
+        self._apply_usage_snapshot(state, snapshot)
+
+    def _invalidate_usage_reader(self) -> None:
+        usage_reader = (
+            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
+        )
+        invalidate = getattr(usage_reader, "invalidate", None)
+        if callable(invalidate):
+            invalidate()
+
+    def _apply_usage_snapshot(self, state: AgentState, snapshot: UsageSnapshot | None) -> None:
+        state.usage_provider = self.usage_provider
+        state.usage_model_label = None
+        state.usage_remaining_percent = None
+        state.usage_reset_date = None
+        state.usage_reset_available = None
+        state.usage_weekly_remaining_percent = None
+        state.usage_weekly_refresh_text = None
+        state.usage_five_hour_remaining_percent = None
+        state.usage_five_hour_refresh_text = None
+        state.usage_buckets = ()
         if snapshot is None:
             return
+        state.usage_model_label = snapshot.model_label or None
         state.usage_remaining_percent = snapshot.remaining_percent
-        state.usage_reset_date = snapshot.reset_date
-        state.usage_reset_available = snapshot.reset_available
+        state.usage_reset_date = snapshot.reset_date or None
+        state.usage_reset_available = (
+            snapshot.reset_available if self.usage_provider == UsageProvider.CODEX else None
+        )
+        state.usage_weekly_remaining_percent = (
+            snapshot.weekly_remaining_percent
+            if snapshot.weekly_remaining_percent is not None
+            else snapshot.remaining_percent
+        )
+        state.usage_weekly_refresh_text = snapshot.weekly_refresh_text or None
+        state.usage_five_hour_remaining_percent = snapshot.five_hour_remaining_percent
+        state.usage_five_hour_refresh_text = snapshot.five_hour_refresh_text or None
+        state.usage_buckets = snapshot.buckets
 
 
 def create_app(settings: BridgeSettings | None = None) -> web.Application:

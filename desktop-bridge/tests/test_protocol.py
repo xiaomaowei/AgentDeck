@@ -22,3 +22,18 @@ def test_parse_action() -> None:
 def test_parse_action_rejects_unknown_version() -> None:
     with pytest.raises(ProtocolError):
         parse_action({"version": "2.0", "type": "action", "payload": {"action": "clear"}})
+
+
+def test_parse_action_accepts_usage_provider_cycle() -> None:
+    action, target_id = parse_action(
+        {
+            "version": "1.0",
+            "type": "action",
+            "id": "a2",
+            "timestamp": None,
+            "payload": {"action": "usage_next", "target_id": None},
+        }
+    )
+
+    assert action is DeviceAction.USAGE_NEXT
+    assert target_id is None
