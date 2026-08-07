@@ -44,6 +44,17 @@ def test_stop_uses_compact_activity_summary() -> None:
     assert update.state.message == "Task completed"
 
 
+def test_session_end_requests_removal_but_session_start_does_not() -> None:
+    adapter = CodexAdapter()
+    common = {
+        "session_id": "session-1",
+        "cwd": "C:/work/AgentDeck",
+    }
+
+    assert adapter.translate({**common, "hook_event_name": "SessionEnd"}).remove_session is True
+    assert adapter.translate({**common, "hook_event_name": "SessionStart"}).remove_session is False
+
+
 def test_first_user_prompt_becomes_conversation_name() -> None:
     update = CodexAdapter().translate(
         {
@@ -94,3 +105,33 @@ def test_session_index_title_is_preferred(monkeypatch, tmp_path) -> None:
 
     assert update.state.conversation_name == "優化終端顯示界面"
     assert update.state.conversation_name_source == "session_index"
+
+
+def test_tool_events_prefer_actual_command_in_event_summary() -> None:
+    adapter = CodexAdapter()
+    common = {
+        "session_id": "session-1",
+        "cwd": "C:/work/AgentDeck",
+        "tool_name": "Bash",
+        "tool_input": {"command": "curl.exe -sS --max-time 5 http://127.0.0.1:8000/health"},
+    }
+
+    before = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    after = adapter.translate({**common, "hook_event_name": "PostToolUse"})
+
+    assert before.state.message.startswith("正在執行 curl.exe")
+    assert "127.0.0.1:8000/health" in before.state.message
+    assert after.state.message.startswith("已完成 curl.exe")
+
+
+def test_tool_events_fall_back_to_tool_name_without_input() -> None:
+    update = CodexAdapter().translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "session-1",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+        }
+    )
+
+    assert update.state.message == "正在執行 Bash"

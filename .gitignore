@@ -35,3 +35,7 @@ Desktop.ini
 build/
 dist/
 *.log
+
+# Android local SDK and build state
+local.properties
+.gradle/

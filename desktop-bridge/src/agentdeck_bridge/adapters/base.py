@@ -13,6 +13,7 @@ from ..models import AgentState, DeviceAction
 class HookUpdate:
     state: AgentState
     waits_for_action: bool = False
+    remove_session: bool = False
 
 
 class AgentAdapter(ABC):

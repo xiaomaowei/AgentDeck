@@ -2,7 +2,7 @@
 
 > AgentDeck is an open-source desktop dashboard for AI coding agents, powered by ESP32 and designed to provide real-time status, notifications, and user interactions across multiple AI assistants.
 
-AgentDeck turns a [LILYGO T-Display-S3](https://wiki.lilygo.cc/zh/products/t-display-series/t-display-s3/) into an always-visible AI coding agent companion. A Python bridge receives provider lifecycle events and streams a provider-neutral JSON protocol to the ESP32 over its USB-C cable.
+AgentDeck turns a Samsung Galaxy S23 or a [LILYGO T-Display-S3](https://wiki.lilygo.cc/zh/products/t-display-series/t-display-s3/) into an always-visible AI coding agent companion. A Python bridge receives provider lifecycle events and streams a provider-neutral JSON protocol to the active display.
 
 This repository contains a working MVP for Codex while keeping the device and core bridge independent from Codex-specific event shapes.
 
@@ -14,8 +14,10 @@ Current release: **v0.1.0** — see the [MVP delivery summary](docs/releases/v0.
 flowchart LR
     A["Codex or another agent"] -->|"Lifecycle hook"| B["Provider adapter"]
     B --> C["Python 3.13 bridge"]
-    C <-->|"AgentDeck Protocol v1 / USB Serial"| D["T-Display-S3 firmware"]
-    D -->|"next, clear, approve, reject"| C
+    C <-->|"JSON + SSE / adb reverse"| D["Android app"]
+    C <-->|"AgentDeck Protocol v1 / USB Serial"| E["T-Display-S3 firmware"]
+    D -->|"next, approve, reject"| C
+    E -->|"next, clear, approve, reject"| C
     C -->|"Provider-specific decision"| B
 ```
 
@@ -23,6 +25,8 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 
 ## MVP features
 
+- Native Samsung Galaxy S23 Android dashboard with portrait/landscape AMOLED layout
+- Android background connection, status notifications, project switching, and approvals
 - Idle, Working, Waiting, Completed, and Error states
 - Dark, high-contrast 320×170 landscape UI with status animations
 - Live Agent, Project, Conversation, Message, and Elapsed Time fields
@@ -40,6 +44,7 @@ The ESP32 never receives Codex-specific data. New integrations implement the bri
 
 ```text
 AgentDeck/
+├── android-app/           # Native Samsung S23 dashboard
 ├── .codex/                # Opt-in Codex hook example
 ├── .github/workflows/     # CI checks
 ├── desktop-bridge/        # Python 3.13 service and Codex adapter
@@ -154,9 +159,26 @@ Environment configuration:
 | `AGENTDECK_HOOK_TIMEOUT` | `310` | Hook HTTP client timeout in seconds |
 | `AGENTDECK_SERIAL_PORT` | auto | Optional explicit port such as `COM3` |
 | `AGENTDECK_SERIAL_BAUD` | `115200` | USB CDC serial baud rate |
+| `AGENTDECK_USB_ENABLED` | `1` | Set to `0` for Android-only mode without ESP32/COM3 |
 | `AGENTDECK_ANTIGRAVITY_CLI` | `agy` | Optional Antigravity CLI executable used for usage refresh |
 
 No Wi-Fi credentials, tokens, or passwords belong in the repository.
+
+### Android-only mode (ESP32 paused)
+
+Build, test, install, and launch the app on the USB-connected phone:
+
+```powershell
+.\Install-AgentDeckAndroid.ps1
+```
+
+Then start the Bridge without opening COM3:
+
+```powershell
+.\Start-AgentDeckAndroid.ps1
+```
+
+The launcher uses `adb reverse tcp:8765 tcp:8765` and watches for USB reconnection so the tunnel is restored automatically. The Bridge remains bound to localhost and the phone does not need LAN access. See [Android setup and architecture](docs/android.md).
 
 When the selected Codex project is idle, the Bridge reads the active local Codex
 sign-in to show weekly remaining usage, reset date, Full reset availability, and
