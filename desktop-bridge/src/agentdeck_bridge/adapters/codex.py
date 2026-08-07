@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import AgentState, AgentStatus, DeviceAction, project_name
+from ..models import AgentState, AgentStatus, DeviceAction, resolve_project
+from ..tokens import CodexTokenReader
 from .base import AgentAdapter, HookUpdate
 
 MAX_MESSAGE_LENGTH = 180
@@ -19,6 +20,9 @@ SESSION_INDEX_PATH = Path.home() / ".codex" / "session_index.jsonl"
 class CodexAdapter(AgentAdapter):
     name = "codex"
 
+    def __init__(self, token_reader: CodexTokenReader | None = None) -> None:
+        self.token_reader = token_reader or CodexTokenReader()
+
     def translate(self, event: dict[str, Any]) -> HookUpdate:
         event_name = str(event.get("hook_event_name", "Unknown"))
         session_id = str(event.get("session_id", "unknown"))
@@ -27,24 +31,31 @@ class CodexAdapter(AgentAdapter):
         conversation_name, conversation_name_source = self._conversation_name(
             session_id, event_name, event
         )
+        project_id, project = resolve_project(event.get("cwd"))
+        conversation_tokens = self.token_reader.get_conversation_tokens(session_id)
 
         state = AgentState(
             agent=self.name,
             session_id=session_id,
-            project=project_name(event.get("cwd")),
+            project=project,
             conversation_name=conversation_name,
             status=status,
             message=message[:MAX_MESSAGE_LENGTH],
             started_at=datetime.now(UTC),
             conversation_name_source=conversation_name_source,
-            project_id=str(event.get("cwd") or ""),
+            project_id=project_id,
+            conversation_tokens=conversation_tokens,
             requires_action=waiting,
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
             target_id=None,
         )
         if waiting:
             state.target_id = f"approval_{state.id}"
-        return HookUpdate(state=state, waits_for_action=waiting)
+        return HookUpdate(
+            state=state,
+            waits_for_action=waiting,
+            remove_session=event_name == "SessionEnd",
+        )
 
     @staticmethod
     def _conversation_name(
@@ -115,18 +126,28 @@ class CodexAdapter(AgentAdapter):
     @staticmethod
     def _status_and_message(event_name: str, event: dict[str, Any]) -> tuple[AgentStatus, str]:
         tool_name = str(event.get("tool_name", "tool"))
-        tool_input = event.get("tool_input")
-        description = tool_input.get("description") if isinstance(tool_input, dict) else None
+        tool_summary = CodexAdapter._tool_summary(tool_name, event.get("tool_input"))
         mappings: dict[str, tuple[AgentStatus, str]] = {
             "SessionStart": (AgentStatus.IDLE, "Codex session ready"),
             "SessionEnd": (AgentStatus.IDLE, "Codex session ended"),
             "UserPromptSubmit": (AgentStatus.WORKING, "Task started"),
-            "PreToolUse": (AgentStatus.WORKING, f"Running {tool_name}"),
-            "PostToolUse": (AgentStatus.WORKING, f"Finished {tool_name}"),
+            "PreToolUse": (AgentStatus.WORKING, f"正在執行 {tool_summary}"),
+            "PostToolUse": (AgentStatus.WORKING, f"已完成 {tool_summary}"),
             "PermissionRequest": (
                 AgentStatus.WAITING,
-                str(description or f"Approval required for {tool_name}"),
+                f"需要確認 {tool_summary}",
             ),
             "Stop": (AgentStatus.COMPLETED, "Task completed"),
         }
         return mappings.get(event_name, (AgentStatus.WORKING, f"Codex: {event_name}"))
+
+    @staticmethod
+    def _tool_summary(tool_name: str, tool_input: Any) -> str:
+        """Prefer useful hook input over a generic tool name for the device event line."""
+        if isinstance(tool_input, dict):
+            for key in ("command", "description", "query", "file_path", "path"):
+                value = tool_input.get(key)
+                if isinstance(value, str) and value.strip():
+                    compact = " ".join(value.split())
+                    return compact[: MAX_MESSAGE_LENGTH - 5].rstrip()
+        return tool_name or "tool"

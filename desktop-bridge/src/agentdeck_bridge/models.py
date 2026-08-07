@@ -21,6 +21,8 @@ class AgentStatus(StrEnum):
 class DeviceAction(StrEnum):
     NEXT = "next"
     NEXT_PROJECT = "next_project"
+    PREVIOUS_PROJECT = "previous_project"
+    SELECT_PROJECT = "select_project"
     USAGE = "usage"
     CLEAR = "clear"
     APPROVE = "approve"
@@ -38,6 +40,7 @@ class AgentState:
     started_at: datetime
     conversation_name_source: str = ""
     project_id: str | None = None
+    conversation_tokens: int | None = None
     usage_remaining_percent: int | None = None
     usage_reset_date: str | None = None
     usage_reset_available: int | None = None
@@ -70,6 +73,8 @@ class AgentState:
         }
         if self.conversation_name is not None:
             payload["conversation_name"] = self.conversation_name
+        if self.conversation_tokens is not None:
+            payload["conversation_tokens"] = self.conversation_tokens
         if self.usage_remaining_percent is not None:
             payload["usage_remaining_percent"] = self.usage_remaining_percent
         if self.usage_reset_date is not None:
@@ -79,7 +84,85 @@ class AgentState:
         return payload
 
 
-def project_name(cwd: object) -> str:
+PROJECT_MARKERS: tuple[str, ...] = (
+    "pyproject.toml",
+    "package.json",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+)
+CODEX_INTERNAL_ROOT = Path.home() / ".codex"
+
+
+def resolve_project(cwd: object) -> tuple[str | None, str]:
+    """Resolve project directory root and display name from working directory.
+
+    Returns (project_id, project_name). Returns (None, name) if not a valid formal project.
+    """
     if not isinstance(cwd, str) or not cwd.strip():
-        return "Unknown project"
-    return Path(cwd).resolve().name or "Unknown project"
+        return None, "Unknown project"
+
+    try:
+        path = Path(cwd).resolve()
+    except Exception:
+        return None, "Unknown project"
+
+    try:
+        path.relative_to(CODEX_INTERNAL_ROOT.resolve())
+    except ValueError:
+        pass
+    else:
+        return None, path.name or "Unknown project"
+
+    if not path.is_dir():
+        name = path.name or "Unknown project"
+        return None, name
+
+    # 1. Search upwards for Git root (.git dir or file)
+    current: Path | None = path
+    while current is not None:
+        git_entry = current / ".git"
+        if git_entry.exists():
+            resolved_root = current.resolve()
+            return str(resolved_root), resolved_root.name or "Unknown project"
+        if current.parent == current:
+            break
+        current = current.parent
+
+    # 2. Search upwards for formal project markers
+    current = path
+    topmost_marked: Path | None = None
+    while current is not None:
+        has_marker = False
+        for marker in PROJECT_MARKERS:
+            if (current / marker).exists():
+                has_marker = True
+                break
+        if not has_marker:
+            try:
+                if any(p.name.endswith(".sln") for p in current.iterdir() if p.is_file()):
+                    has_marker = True
+            except OSError:
+                pass
+
+        if has_marker:
+            topmost_marked = current
+
+        if current.parent == current:
+            break
+        current = current.parent
+
+    if topmost_marked is not None:
+        resolved_root = topmost_marked.resolve()
+        return str(resolved_root), resolved_root.name or "Unknown project"
+
+    # 3. Not a formal project directory (e.g. temporary folders like 'an')
+    return None, path.name or "Unknown project"
+
+
+def project_name(cwd: object) -> str:
+    return resolve_project(cwd)[1]

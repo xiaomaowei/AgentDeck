@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,7 @@ class BridgeSettings:
     approval_timeout: float = 300.0
     serial_port: str | None = None
     serial_baud: int = 115200
+    usb_enabled: bool = True
 
 
 class BridgeService:
@@ -32,6 +34,7 @@ class BridgeService:
         self.approvals = ApprovalBroker()
         self.usage = CodexUsage()
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
+        self._dashboard_subscribers: set[asyncio.Queue[str]] = set()
         self.usb = UsbSerialTransport(
             self._handle_usb_message,
             self._usb_connected,
@@ -44,6 +47,9 @@ class BridgeService:
         app.add_routes(
             [
                 web.get("/health", self.health),
+                web.get("/api/v1/dashboard", self.dashboard),
+                web.get("/api/v1/events", self.dashboard_events),
+                web.post("/api/v1/actions", self.receive_action),
                 web.post("/api/v1/hooks/{agent}", self.receive_hook),
             ]
         )
@@ -56,13 +62,56 @@ class BridgeService:
                 "status": "ok",
                 "devices": int(self.usb.connected),
                 "serial_port": self.usb.port,
+                "usb_enabled": self.settings.usb_enabled,
             }
         )
 
+    async def dashboard(self, request: web.Request) -> web.Response:
+        return web.json_response(await self._dashboard_snapshot())
+
+    async def dashboard_events(self, request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(
+            status=200,
+            headers={
+                "Content-Type": "text/event-stream",
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            },
+        )
+        await response.prepare(request)
+        queue: asyncio.Queue[str] = asyncio.Queue(maxsize=1)
+        self._dashboard_subscribers.add(queue)
+        try:
+            await response.write(self._sse_data(await self._dashboard_snapshot()))
+            while True:
+                try:
+                    data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    await response.write(f"data: {data}\n\n".encode())
+                except TimeoutError:
+                    await response.write(b": keepalive\n\n")
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            self._dashboard_subscribers.discard(queue)
+        return response
+
+    async def receive_action(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            action, target_id = parse_action(data)
+        except (ValueError, TypeError, ProtocolError) as exc:
+            raise web.HTTPBadRequest(text=str(exc)) from exc
+        accepted = await self._apply_action(action, target_id)
+        result = envelope("action_result", {"accepted": accepted, "action": action.value})
+        await self.broadcast_current()
+        return web.json_response(result)
+
     async def _usb_context(self, app: web.Application):
-        await self.usb.start()
+        if self.settings.usb_enabled:
+            await self.usb.start()
         yield
-        await self.usb.stop()
+        if self.settings.usb_enabled:
+            await self.usb.stop()
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -75,12 +124,18 @@ class BridgeService:
         if not isinstance(payload, dict):
             raise web.HTTPBadRequest(text="hook payload must be an object")
 
-        update = adapter.translate(payload)
+        update = await asyncio.to_thread(adapter.translate, payload)
+        if update.state.project_id is None:
+            return web.json_response({})
+
         wait_future: asyncio.Future[DeviceAction] | None = None
         if update.waits_for_action and update.state.target_id:
             wait_future = self.approvals.register(update.state.target_id)
         await self._attach_idle_usage(update.state)
-        await self.store.upsert(update.state)
+        if update.remove_session:
+            await self.store.remove(update.state)
+        else:
+            await self.store.upsert(update.state)
         await self.broadcast_current()
 
         if wait_future is None or update.state.target_id is None:
@@ -129,31 +184,74 @@ class BridgeService:
             await self.usb.send_json(error_message("invalid_action", str(exc)))
             return
 
-        accepted = True
-        if action is DeviceAction.NEXT:
-            await self.store.next_session()
-        elif action is DeviceAction.NEXT_PROJECT:
-            await self.store.next_project()
-        elif action is DeviceAction.USAGE:
-            state = await self.store.current()
-            if state is not None:
-                await self._attach_usage(state)
-        elif action is DeviceAction.CLEAR:
-            state = await self.store.clear_current()
-            if state is not None:
-                await self._attach_idle_usage(state)
-        else:
-            accepted = self.approvals.resolve(target_id, action)
+        accepted = await self._apply_action(action, target_id)
         await self.usb.send_json(
             envelope("action_result", {"accepted": accepted, "action": action.value})
         )
         await self.broadcast_current()
 
+    async def _apply_action(self, action: DeviceAction, target_id: str | None) -> bool:
+        if action is DeviceAction.NEXT:
+            return (await self.store.next_session()) is not None
+        elif action is DeviceAction.NEXT_PROJECT:
+            states = await self.store.project_states()
+            if not states:
+                return False
+            return (await self.store.next_project()) is not None
+        elif action is DeviceAction.PREVIOUS_PROJECT:
+            states = await self.store.project_states()
+            if not states:
+                return False
+            return (await self.store.previous_project()) is not None
+        elif action is DeviceAction.SELECT_PROJECT:
+            if not target_id:
+                return False
+            return (await self.store.select_project(target_id)) is not None
+        elif action is DeviceAction.USAGE:
+            state = await self.store.current()
+            if state is not None:
+                await self._attach_usage(state)
+                return True
+            return False
+        elif action is DeviceAction.CLEAR:
+            state = await self.store.clear_current()
+            if state is not None:
+                await self._attach_idle_usage(state)
+                return True
+            return False
+        else:
+            return self.approvals.resolve(target_id, action)
+
     async def broadcast_current(self) -> None:
         state = await self.store.current()
         if state is None:
             return
-        await self.usb.send_json(state_message(state))
+        if self.settings.usb_enabled:
+            await self.usb.send_json(state_message(state))
+        await self._publish_dashboard()
+
+    async def _dashboard_snapshot(self) -> dict[str, Any]:
+        current = await self.store.current()
+        projects = await self.store.project_states()
+        return {
+            "version": "1.0",
+            "current": state_message(current) if current is not None else None,
+            "projects": [state_message(state) for state in projects],
+        }
+
+    async def _publish_dashboard(self) -> None:
+        if not self._dashboard_subscribers:
+            return
+        data = json.dumps(await self._dashboard_snapshot(), separators=(",", ":"))
+        for queue in tuple(self._dashboard_subscribers):
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(data)
+
+    @staticmethod
+    def _sse_data(data: dict[str, Any]) -> bytes:
+        compact = json.dumps(data, separators=(",", ":"))
+        return f"data: {compact}\n\n".encode()
 
     async def _attach_idle_usage(self, state: AgentState) -> None:
         if state.status is AgentStatus.IDLE:

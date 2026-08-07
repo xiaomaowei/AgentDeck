@@ -21,6 +21,8 @@ class StateStore:
 
     async def upsert(self, state: AgentState) -> AgentState:
         async with self._lock:
+            if state.project_id is None:
+                return state
             previous = self._states.get(state.key)
             if previous is not None and state.status not in {AgentStatus.IDLE}:
                 state.started_at = previous.started_at
@@ -40,9 +42,34 @@ class StateStore:
             self._active_key = state.key
             return state
 
+    async def remove(self, state: AgentState) -> None:
+        async with self._lock:
+            self._states.pop(state.key, None)
+            if self._project_keys.get(state.project_key) == state.key:
+                replacement = next(
+                    (
+                        candidate
+                        for candidate in reversed(self._states.values())
+                        if candidate.project_key == state.project_key
+                    ),
+                    None,
+                )
+                if replacement is None:
+                    self._project_keys.pop(state.project_key, None)
+                else:
+                    self._project_keys[state.project_key] = replacement.key
+
+            if self._active_key == state.key:
+                self._active_key = next(reversed(self._states), None)
+
     async def current(self) -> AgentState | None:
         async with self._lock:
             return self._states.get(self._active_key) if self._active_key else None
+
+    async def project_states(self) -> list[AgentState]:
+        """Return the latest session for every project in display order."""
+        async with self._lock:
+            return [self._states[key] for key in self._project_keys.values()]
 
     async def next_project(self) -> AgentState | None:
         async with self._lock:
@@ -56,6 +83,37 @@ class StateStore:
                 next_project = projects[(projects.index(current.project_key) + 1) % len(projects)]
             self._active_key = self._project_keys[next_project]
             return self._states[self._active_key]
+
+    async def previous_project(self) -> AgentState | None:
+        async with self._lock:
+            if not self._project_keys:
+                return None
+            projects = list(self._project_keys)
+            current = self._states.get(self._active_key) if self._active_key else None
+            if current is None or current.project_key not in projects:
+                prev_project = projects[-1]
+            else:
+                curr_idx = projects.index(current.project_key)
+                prev_project = projects[(curr_idx - 1) % len(projects)]
+            self._active_key = self._project_keys[prev_project]
+            return self._states[self._active_key]
+
+    async def select_project(self, target_id: str) -> AgentState | None:
+        async with self._lock:
+            if not target_id:
+                return None
+            target_state = None
+            for state in self._states.values():
+                if state.id == target_id:
+                    target_state = state
+                    break
+            if target_state is None:
+                return None
+            active_key = self._project_keys.get(target_state.project_key)
+            if active_key is None:
+                return None
+            self._active_key = active_key
+            return self._states.get(self._active_key)
 
     async def next_session(self) -> AgentState | None:
         async with self._lock:

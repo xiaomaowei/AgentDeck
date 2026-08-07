@@ -13,12 +13,14 @@ Devices exchange UTF-8, newline-delimited JSON over USB CDC Serial at 115200 bau
 | Direction | Type | Purpose |
 | --- | --- | --- |
 | Bridge → device | `state` | Current selected agent/session state |
-| Device → Bridge | `action` | `next`, `next_project`, `usage`, `approve`, or `reject` |
+| Device → Bridge | `action` | `next`, `next_project`, `previous_project`, `select_project`, `usage`, `approve`, or `reject` |
 | Bridge → device | `action_result` | Whether an action was accepted |
 | Either | `ping`, `pong` | Reserved application-level health messages |
 | Bridge → device | `error` | Invalid message details |
 
-`next` cycles conversations within the current project, `next_project` cycles projects, and `usage` requests a refreshed usage snapshot. `approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
+`next` cycles conversations within the current project, `next_project` and `previous_project` cycle projects, `select_project` targets a specific project state using its `target_id`, and `usage` requests a refreshed usage snapshot. `approve` and `reject` must include the current state's `target_id`. Stale or unknown identifiers are rejected, preventing a delayed button press from deciding a newer request.
+
+The optional `conversation_tokens` field (non-negative integer) represents the total cumulative conversation token consumption parsed from the local Codex session rollout log.
 
 The optional `conversation_name` state field uses the local Codex
 `~/.codex/session_index.jsonl` thread title when available. If the index is not

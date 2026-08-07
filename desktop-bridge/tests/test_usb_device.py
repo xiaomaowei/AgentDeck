@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from agentdeck_bridge.models import AgentState, AgentStatus
+from agentdeck_bridge.models import AgentState, AgentStatus, DeviceAction
 from agentdeck_bridge.server import BridgeService
 from agentdeck_bridge.usage import UsageSnapshot
 
@@ -144,3 +144,29 @@ async def test_usb_usage_action_adds_usage_to_active_state() -> None:
     )
 
     assert state.payload()["usage_remaining_percent"] == 74
+
+
+async def test_dashboard_snapshot_lists_projects_and_current_state() -> None:
+    service = BridgeService()
+    await service.store.upsert(make_state("one", "C:/work/alpha"))
+    current = await service.store.upsert(make_state("two", "C:/work/bravo"))
+
+    dashboard = await service._dashboard_snapshot()
+
+    assert dashboard["version"] == "1.0"
+    assert dashboard["current"]["id"] == current.id
+    assert [item["payload"]["project"] for item in dashboard["projects"]] == [
+        "alpha",
+        "bravo",
+    ]
+
+
+async def test_mobile_action_changes_project_without_usb_result() -> None:
+    service = BridgeService()
+    first = await service.store.upsert(make_state("one", "C:/work/alpha"))
+    await service.store.upsert(make_state("two", "C:/work/bravo"))
+
+    accepted = await service._apply_action(DeviceAction.NEXT_PROJECT, None)
+
+    assert accepted is True
+    assert await service.store.current() is first

@@ -56,6 +56,7 @@
           "maxItems": 2
         },
         "target_id": { "type": ["string", "null"] },
+        "conversation_tokens": { "type": ["integer", "null"], "minimum": 0 },
         "usage_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
         "usage_reset_date": { "type": "string", "maxLength": 16 },
         "usage_reset_available": { "type": "integer", "minimum": 0 }
@@ -72,7 +73,7 @@
               "type": "object",
               "required": ["action"],
               "properties": {
-                "action": { "enum": ["next", "next_project", "usage", "clear", "approve", "reject"] },
+                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "clear", "approve", "reject"] },
                 "target_id": { "type": ["string", "null"] }
               },
               "additionalProperties": false
@@ -92,7 +93,7 @@
               "required": ["accepted", "action"],
               "properties": {
                 "accepted": { "type": "boolean" },
-                "action": { "enum": ["next", "next_project", "usage", "clear", "approve", "reject"] }
+                "action": { "enum": ["next", "next_project", "previous_project", "select_project", "usage", "clear", "approve", "reject"] }
               },
               "additionalProperties": false
             }
