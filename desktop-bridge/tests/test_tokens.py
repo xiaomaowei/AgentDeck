@@ -97,4 +97,3 @@ def test_token_reader_handles_json_line_split_across_chunks(tmp_path: Path) -> N
     # Force small chunk_size=32 so token_count line is split across chunk boundaries
     tokens = CodexTokenReader._read_latest_token_count(rollout_file, chunk_size=32)
     assert tokens == 5000
-
