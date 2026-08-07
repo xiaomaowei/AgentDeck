@@ -5,7 +5,7 @@ from typing import Any
 
 import agentdeck_bridge.server as server_module
 from agentdeck_bridge.models import AgentState, AgentStatus, DeviceAction
-from agentdeck_bridge.server import BridgeService
+from agentdeck_bridge.server import BridgeService, BridgeSettings
 from agentdeck_bridge.usage import UsageSnapshot
 
 
@@ -223,9 +223,10 @@ async def test_usb_reconnect_refreshes_existing_idle_usage_state() -> None:
 
 
 async def test_usage_refresh_loop_refreshes_idle_provider(monkeypatch) -> None:
-    service = BridgeService()
+    service = BridgeService(BridgeSettings(usb_enabled=True))
     usage = CountingUsage()
     service.usage = usage  # type: ignore[assignment]
+    service.antigravity_usage = FakeAntigravityUsage()  # type: ignore[assignment]
     usb = FakeUsb()
     service.usb = usb  # type: ignore[assignment]
     state = make_state("one", "C:/work/alpha")
@@ -235,7 +236,7 @@ async def test_usage_refresh_loop_refreshes_idle_provider(monkeypatch) -> None:
     monkeypatch.setattr(server_module, "USAGE_REFRESH_SECONDS", 0.01)
     task = asyncio.create_task(service._usage_refresh_loop())
     try:
-        await asyncio.sleep(0.03)
+        await asyncio.sleep(0.08)
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):

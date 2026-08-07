@@ -39,7 +39,12 @@ def test_parse_usage_creates_idle_screen_snapshot() -> None:
         }
     )
 
-    assert snapshot == UsageSnapshot(remaining_percent=74, reset_date="8/8", reset_available=1)
+    assert snapshot is not None
+    assert snapshot.remaining_percent == 74
+    assert snapshot.reset_date == "8/8"
+    assert snapshot.reset_available == 1
+    assert snapshot.weekly_remaining_percent == 74
+    assert snapshot.reset_text.startswith("8/8 ") and ":" in snapshot.reset_text
 
 
 def test_parse_usage_rejects_missing_primary_window() -> None:

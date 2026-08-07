@@ -134,3 +134,35 @@ async def test_session_start_idle_is_not_removed() -> None:
     await store.upsert(state)
 
     assert await store.project_states() == [state]
+
+
+async def test_store_upsert_merges_recent_events_deduplicates_adjacent_and_limits_max_6() -> None:
+    from agentdeck_bridge.models import RecentEvent, RecentEventKind
+
+    store = StateStore()
+    s1 = make_state("codex", "session-events", "C:/work/alpha")
+    e1 = RecentEvent(RecentEventKind.COMMAND, "執行了指令")
+    e2 = RecentEvent(RecentEventKind.COMMAND, "完成了指令")
+    s1.recent_events = (e1, e2)
+    res1 = await store.upsert(s1)
+    assert res1.recent_events == (e1, e2)
+
+    # Upsert with duplicate adjacent e2, and new e3
+    s2 = make_state("codex", "session-events", "C:/work/alpha")
+    e3 = RecentEvent(RecentEventKind.REPLY, "已回覆", "Here is content")
+    s2.recent_events = (e2, e3)
+    res2 = await store.upsert(s2)
+    # Merged: (e1, e2, e2, e3) -> deduped adjacent: (e1, e2, e3)
+    assert res2.recent_events == (e1, e2, e3)
+
+    # Upsert with 5 more events to push count over 6
+    s3 = make_state("codex", "session-events", "C:/work/alpha")
+    e4 = RecentEvent(RecentEventKind.TOOL, "正在執行 檔案")
+    e5 = RecentEvent(RecentEventKind.TOOL, "已完成 檔案")
+    e6 = RecentEvent(RecentEventKind.COMMAND, "執行了指令")
+    e7 = RecentEvent(RecentEventKind.COMMAND, "完成了指令")
+    e8 = RecentEvent(RecentEventKind.REPLY, "已回覆", "Final reply")
+    s3.recent_events = (e4, e5, e6, e7, e8)
+    res3 = await store.upsert(s3)
+    # Candidates: e1, e2, e3, e4, e5, e6, e7, e8 (total 8) -> last 6: (e3, e4, e5, e6, e7, e8)
+    assert res3.recent_events == (e3, e4, e5, e6, e7, e8)

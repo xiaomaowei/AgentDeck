@@ -48,3 +48,93 @@ def test_provider_usage_state_fields_match_schema() -> None:
             },
         }
     )
+
+
+def test_dual_provider_usage_payload_matches_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(
+        {
+            "version": "1.0",
+            "type": "state",
+            "id": "evt_usage_dual",
+            "timestamp": None,
+            "payload": {
+                "agent": "codex",
+                "project": "AgentDeck",
+                "status": "idle",
+                "message": "Waiting",
+                "elapsed": 0,
+                "requires_action": False,
+                "actions": [],
+                "target_id": None,
+                "codex_usage": {
+                    "weekly_remaining_percent": 80,
+                    "reset_text": "8/10 14:30",
+                    "reset_date": "8/10",
+                    "reset_available": 0,
+                },
+                "antigravity_usage": {
+                    "weekly_remaining_percent": 96,
+                    "weekly_refresh_text": "Refreshes in 141h 33m",
+                    "five_hour_remaining_percent": 78,
+                    "five_hour_refresh_text": "Refreshes in 4m",
+                },
+            },
+        }
+    )
+
+
+def test_recent_events_payload_matches_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(
+        {
+            "version": "1.0",
+            "type": "state",
+            "id": "evt_recent_events",
+            "timestamp": None,
+            "payload": {
+                "agent": "codex",
+                "project": "AgentDeck",
+                "status": "working",
+                "message": "執行了指令",
+                "elapsed": 10,
+                "requires_action": False,
+                "actions": [],
+                "target_id": None,
+                "recent_events": [
+                    {"kind": "command", "label": "執行了指令"},
+                    {"kind": "command", "label": "完成了指令"},
+                    {"kind": "reply", "label": "已回覆", "content": "Here is the result.\nDone."},
+                    {"kind": "status", "label": "Task started"},
+                ],
+            },
+        }
+    )
+
+
+def test_legacy_payload_without_recent_events_matches_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(
+        {
+            "version": "1.0",
+            "type": "state",
+            "id": "evt_legacy_payload",
+            "timestamp": None,
+            "payload": {
+                "agent": "codex",
+                "project": "AgentDeck",
+                "status": "working",
+                "message": "Working",
+                "elapsed": 12,
+                "requires_action": False,
+                "actions": [],
+                "target_id": None,
+            },
+        }
+    )

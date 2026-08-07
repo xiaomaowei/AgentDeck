@@ -123,6 +123,7 @@ public final class AgentDeckService extends Service implements BridgeClient.Even
                     .setContentText(state.message)
                     .setContentIntent(openAppIntent())
                     .setAutoCancel(true)
+                    .setVibrate(null)
                     .setCategory(state.requiresAction
                             ? Notification.CATEGORY_REMINDER : Notification.CATEGORY_STATUS)
                     .build();
@@ -150,11 +151,17 @@ public final class AgentDeckService extends Service implements BridgeClient.Even
                 getString(com.agentdeck.mobile.R.string.service_channel),
                 NotificationManager.IMPORTANCE_LOW
         );
+        connection.enableVibration(false);
+        connection.setVibrationPattern(null);
+
         NotificationChannel status = new NotificationChannel(
                 STATUS_CHANNEL,
                 getString(com.agentdeck.mobile.R.string.status_channel),
                 NotificationManager.IMPORTANCE_HIGH
         );
+        status.enableVibration(false);
+        status.setVibrationPattern(null);
+
         manager.createNotificationChannel(connection);
         manager.createNotificationChannel(status);
     }

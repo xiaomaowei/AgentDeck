@@ -45,6 +45,7 @@ public final class ColorContrastTest {
         int colorAmber = 0xFFFBBF24;      // Warning Amber
         int colorRedText = 0xFFFF6B7A;    // Danger Ruby Text
         int colorPurpleText = 0xFFC084FC; // Purple Agent Metric
+        int badgeAgentBg = 0xFF271838;    // #271838 Dark Purple Badge BG
 
         assertContrastAtLeast(colorWhite, btnPrimaryBg, 4.5, "White on Primary Button BG");
         assertContrastAtLeast(colorWhite, btnRejectBg, 4.5, "White on Reject Button BG");
@@ -54,6 +55,7 @@ public final class ColorContrastTest {
         assertContrastAtLeast(colorBlueText, surface, 4.5, "COLOR_BLUE_TEXT on SURFACE");
         assertContrastAtLeast(colorRedText, surface, 4.5, "COLOR_RED_TEXT on SURFACE");
         assertContrastAtLeast(colorPurpleText, surfaceAlt, 4.5, "COLOR_PURPLE_TEXT on SURFACE_ALT");
+        assertContrastAtLeast(colorPurpleText, badgeAgentBg, 4.5, "COLOR_PURPLE_TEXT on BADGE_AGENT_BG");
         assertContrastAtLeast(colorCyan, surfaceSelected, 4.5, "COLOR_CYAN on SURFACE_SELECTED");
         assertContrastAtLeast(colorCyan, surfaceAlt, 4.5, "COLOR_CYAN on SURFACE_ALT");
         assertContrastAtLeast(colorGreen, surface, 4.5, "COLOR_GREEN on SURFACE");

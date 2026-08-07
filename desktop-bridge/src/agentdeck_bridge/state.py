@@ -35,6 +35,14 @@ class StateStore:
                 if preserve_name:
                     state.conversation_name = previous.conversation_name
                     state.conversation_name_source = previous.conversation_name_source
+            prev_events = previous.recent_events if previous is not None else ()
+            combined = prev_events + state.recent_events
+            deduped_events: list[RecentEvent] = []
+            for ev in combined:
+                if not deduped_events or ev != deduped_events[-1]:
+                    deduped_events.append(ev)
+            state.recent_events = tuple(deduped_events[-6:])
+
             self._states[state.key] = state
             self._states.move_to_end(state.key)
             self._project_keys[state.project_key] = state.key

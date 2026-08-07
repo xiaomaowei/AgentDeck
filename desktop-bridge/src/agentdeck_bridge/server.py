@@ -11,10 +11,11 @@ from typing import Any
 from aiohttp import web
 
 from .adapters import AgentAdapter, CodexAdapter
-from .models import AgentState, AgentStatus, DeviceAction
+from .models import AgentState, AgentStatus, AntigravityUsageData, CodexUsageData, DeviceAction
 from .protocol import ProtocolError, envelope, error_message, parse_action, state_message
 from .state import ApprovalBroker, StateStore
 from .usage import (
+    CACHE_SECONDS,
     USAGE_REFRESH_SECONDS,
     AntigravityUsage,
     CodexUsage,
@@ -44,6 +45,7 @@ class BridgeService:
         self.usage_provider = UsageProvider.CODEX
         self.adapters: dict[str, AgentAdapter] = {"codex": CodexAdapter()}
         self._dashboard_subscribers: set[asyncio.Queue[str]] = set()
+        self._refreshing_usage = False
         self.usb = UsbSerialTransport(
             self._handle_usb_message,
             self._usb_connected,
@@ -132,10 +134,23 @@ class BridgeService:
         while True:
             await asyncio.sleep(USAGE_REFRESH_SECONDS)
             state = await self.store.current()
-            if state is None or state.status is not AgentStatus.IDLE:
+            if state is None:
                 continue
-            await self._attach_usage(state)
-            await self.broadcast_current()
+            await self._background_refresh_usage()
+
+    async def _background_refresh_usage(self) -> None:
+        if self._refreshing_usage:
+            return
+        self._refreshing_usage = True
+        try:
+            codex_snap = await self.usage.current()
+            ag_snap = await self.antigravity_usage.current()
+            state = await self.store.current()
+            if state is not None:
+                self._apply_both_usage_snapshots(state, codex_snap, ag_snap)
+                await self.broadcast_current()
+        finally:
+            self._refreshing_usage = False
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -294,23 +309,72 @@ class BridgeService:
         return f"data: {compact}\n\n".encode()
 
     async def _attach_idle_usage(self, state: AgentState) -> None:
-        if state.status is AgentStatus.IDLE:
-            await self._attach_usage(state)
+        codex_snap = getattr(self.usage, "_snapshot", None)
+        ag_snap = getattr(self.antigravity_usage, "_snapshot", None)
+        if codex_snap is None and hasattr(self.usage, "current"):
+            codex_snap = await self.usage.current()
+        if ag_snap is None and hasattr(self.antigravity_usage, "current"):
+            ag_snap = await self.antigravity_usage.current()
+        self._apply_both_usage_snapshots(state, codex_snap, ag_snap)
+
+        from time import monotonic
+        now = monotonic()
+        fetched_at_codex = getattr(self.usage, "_fetched_at", None)
+        fetched_at_ag = getattr(self.antigravity_usage, "_fetched_at", None)
+        codex_stale = (fetched_at_codex is None) or (now - fetched_at_codex >= CACHE_SECONDS)
+        ag_stale = (fetched_at_ag is None) or (now - fetched_at_ag >= CACHE_SECONDS)
+        if (codex_stale or ag_stale) and not self._refreshing_usage:
+            asyncio.create_task(self._background_refresh_usage())
 
     async def _attach_usage(self, state: AgentState) -> None:
-        usage_reader = (
-            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
-        )
-        snapshot = await usage_reader.current()
-        self._apply_usage_snapshot(state, snapshot)
+        codex_snap = await self.usage.current()
+        ag_snap = await self.antigravity_usage.current()
+        self._apply_both_usage_snapshots(state, codex_snap, ag_snap)
 
     def _invalidate_usage_reader(self) -> None:
-        usage_reader = (
-            self.usage if self.usage_provider == UsageProvider.CODEX else self.antigravity_usage
-        )
-        invalidate = getattr(usage_reader, "invalidate", None)
-        if callable(invalidate):
-            invalidate()
+        for reader in (self.usage, self.antigravity_usage):
+            invalidate = getattr(reader, "invalidate", None)
+            if callable(invalidate):
+                invalidate()
+
+    def _apply_both_usage_snapshots(
+        self,
+        state: AgentState,
+        codex_snap: UsageSnapshot | None,
+        ag_snap: UsageSnapshot | None,
+    ) -> None:
+        if codex_snap is not None:
+            weekly_pct = (
+                codex_snap.weekly_remaining_percent
+                if codex_snap.weekly_remaining_percent is not None
+                else codex_snap.remaining_percent
+            )
+            state.codex_usage = CodexUsageData(
+                weekly_remaining_percent=weekly_pct,
+                reset_text=codex_snap.reset_text,
+                reset_date=codex_snap.reset_date,
+                reset_available=codex_snap.reset_available,
+            )
+        else:
+            state.codex_usage = None
+
+        if ag_snap is not None:
+            weekly_pct = (
+                ag_snap.weekly_remaining_percent
+                if ag_snap.weekly_remaining_percent is not None
+                else ag_snap.remaining_percent
+            )
+            state.antigravity_usage = AntigravityUsageData(
+                weekly_remaining_percent=weekly_pct,
+                weekly_refresh_text=ag_snap.weekly_refresh_text,
+                five_hour_remaining_percent=ag_snap.five_hour_remaining_percent,
+                five_hour_refresh_text=ag_snap.five_hour_refresh_text,
+            )
+        else:
+            state.antigravity_usage = None
+
+        active_snap = codex_snap if self.usage_provider == UsageProvider.CODEX else ag_snap
+        self._apply_usage_snapshot(state, active_snap)
 
     def _apply_usage_snapshot(self, state: AgentState, snapshot: UsageSnapshot | None) -> None:
         state.usage_provider = self.usage_provider

@@ -14,10 +14,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.SystemClock;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -79,7 +81,12 @@ public final class AgentDeckView extends FrameLayout {
     private LinearLayout rootContainer;
     private LinearLayout headerView;
     private RobotHeadView robotHeadHeader;
-    private TextView tvTitle;
+    private LinearLayout usageHeaderRow;
+    private TextView tagCodex;
+    private TextView tvCodexHeader;
+    private TextView tvUsageSeparator;
+    private TextView tagAntigravity;
+    private TextView tvAntigravityHeader;
     private ConnectionDotView dotConnection;
     private TextView tvConnection;
 
@@ -115,10 +122,8 @@ public final class AgentDeckView extends FrameLayout {
     private ActivityBarView activityBarP;
     private TextView tvMetric1ValP;
     private TextView tvMetric2ValP;
-    private TextView tvMetric3ValP;
     private LinearLayout recentEventCardP;
-    private TextView tvEventMessageP;
-    private TextView tvEventTimeP;
+    private LinearLayout eventListContainerP;
 
     // Workspace fields (Landscape)
     private TextView tvStatusLabelL;
@@ -128,10 +133,8 @@ public final class AgentDeckView extends FrameLayout {
     private ActivityBarView activityBarL;
     private TextView tvMetric1ValL;
     private TextView tvMetric2ValL;
-    private TextView tvMetric3ValL;
     private LinearLayout recentEventCardL;
-    private TextView tvEventMessageL;
-    private TextView tvEventTimeL;
+    private LinearLayout eventListContainerL;
 
     // Action Dock Buttons (Portrait & Landscape)
     private LinearLayout actionDockPortrait;
@@ -151,6 +154,7 @@ public final class AgentDeckView extends FrameLayout {
 
     public AgentDeckView(Context context) {
         super(context);
+        setHapticFeedbackEnabled(false);
         setBackgroundColor(BG_DARK);
         buildUi(context);
     }
@@ -233,6 +237,19 @@ public final class AgentDeckView extends FrameLayout {
         return gd;
     }
 
+    private TextView createNeonTag(Context context, String text) {
+        TextView tag = new TextView(context);
+        tag.setText(text);
+        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tag.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tag.setPadding((int) dp(7), (int) dp(2), (int) dp(7), (int) dp(2));
+        int bgBadge = Color.rgb(39, 24, 56);
+        int strokeBadge = COLOR_PURPLE;
+        tag.setBackground(createCardDrawable(bgBadge, strokeBadge, 8));
+        tag.setTextColor(Color.rgb(243, 232, 255));
+        return tag;
+    }
+
     private RippleDrawable createRippleButtonDrawable(int normalColor, int pressedColor, int strokeColor, float radiusDp) {
         GradientDrawable content = createCardDrawable(normalColor, strokeColor, radiusDp);
         ColorStateList rippleColor = ColorStateList.valueOf(pressedColor);
@@ -240,21 +257,14 @@ public final class AgentDeckView extends FrameLayout {
         return new RippleDrawable(rippleColor, content, mask);
     }
 
-    private void performKeyHaptic() {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+    @Override
+    public boolean performHapticFeedback(int feedbackConstant) {
+        return false;
     }
 
-    private void performLongPressHaptic() {
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-    }
-
-    @SuppressLint("InlinedApi")
-    private void performConfirmHaptic() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-        } else {
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-        }
+    @Override
+    public boolean performHapticFeedback(int feedbackConstant, int flags) {
+        return false;
     }
 
     private void buildUi(Context context) {
@@ -269,17 +279,55 @@ public final class AgentDeckView extends FrameLayout {
         headerView.setPadding(0, 0, 0, (int) dp(8));
 
         robotHeadHeader = new RobotHeadView(context);
-        LinearLayout.LayoutParams lpRobot = new LinearLayout.LayoutParams((int) dp(28), (int) dp(28));
-        headerView.addView(robotHeadHeader, lpRobot);
+        robotHeadHeader.setColor(COLOR_BLUE);
+        LinearLayout.LayoutParams lpRobotHead = new LinearLayout.LayoutParams((int) dp(24), (int) dp(24));
+        lpRobotHead.rightMargin = (int) dp(8);
+        headerView.addView(robotHeadHeader, lpRobotHead);
 
-        tvTitle = new TextView(context);
-        tvTitle.setText("AgentDeck");
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-        tvTitle.setTextColor(TEXT_PRIMARY);
-        tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lpTitle.leftMargin = (int) dp(10);
-        headerView.addView(tvTitle, lpTitle);
+        usageHeaderRow = new LinearLayout(context);
+        usageHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        usageHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        tagCodex = createNeonTag(context, "CODEX");
+        LinearLayout.LayoutParams lpTagCodex = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpTagCodex.rightMargin = (int) dp(5);
+        usageHeaderRow.addView(tagCodex, lpTagCodex);
+
+        tvCodexHeader = new TextView(context);
+        tvCodexHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tvCodexHeader.setTextColor(TEXT_PRIMARY);
+        tvCodexHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvCodexHeader.setMaxLines(1);
+        tvCodexHeader.setEllipsize(TextUtils.TruncateAt.END);
+        usageHeaderRow.addView(tvCodexHeader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tvUsageSeparator = new TextView(context);
+        tvUsageSeparator.setText(" · ");
+        tvUsageSeparator.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tvUsageSeparator.setTextColor(TEXT_DIM);
+        tvUsageSeparator.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lpSep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpSep.leftMargin = (int) dp(2);
+        lpSep.rightMargin = (int) dp(2);
+
+        tagAntigravity = createNeonTag(context, "ANTIGRAVITY");
+        LinearLayout.LayoutParams lpTagAG = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpTagAG.rightMargin = (int) dp(5);
+
+        tvAntigravityHeader = new TextView(context);
+        tvAntigravityHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tvAntigravityHeader.setTextColor(TEXT_MUTED);
+        tvAntigravityHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvAntigravityHeader.setMaxLines(1);
+        tvAntigravityHeader.setEllipsize(TextUtils.TruncateAt.END);
+
+        usageHeaderRow.addView(tvUsageSeparator, lpSep);
+        usageHeaderRow.addView(tagAntigravity, lpTagAG);
+        usageHeaderRow.addView(tvAntigravityHeader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams lpUsageHead = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lpUsageHead.rightMargin = (int) dp(8);
+        headerView.addView(usageHeaderRow, lpUsageHead);
 
         dotConnection = new ConnectionDotView(context);
         LinearLayout.LayoutParams lpDot = new LinearLayout.LayoutParams((int) dp(10), (int) dp(10));
@@ -314,6 +362,8 @@ public final class AgentDeckView extends FrameLayout {
 
         // 3. Main Content Wrapper
         mainContentWrapper = new FrameLayout(context);
+        mainContentWrapper.setClipChildren(true);
+        mainContentWrapper.setClipToPadding(true);
         LinearLayout.LayoutParams lpWrapper = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
         lpWrapper.topMargin = (int) dp(8);
         rootContainer.addView(mainContentWrapper, lpWrapper);
@@ -371,12 +421,16 @@ public final class AgentDeckView extends FrameLayout {
         // --- PORTRAIT LAYOUT ---
         portraitLayout = new LinearLayout(context);
         portraitLayout.setOrientation(LinearLayout.VERTICAL);
+        portraitLayout.setClipChildren(true);
+        portraitLayout.setClipToPadding(true);
 
         // Projects Section (Portrait)
         projectsCardPortrait = new LinearLayout(context);
         projectsCardPortrait.setOrientation(LinearLayout.VERTICAL);
         projectsCardPortrait.setPadding((int) dp(12), (int) dp(10), (int) dp(12), (int) dp(10));
         projectsCardPortrait.setBackground(createCardDrawable(SURFACE_ALT, BORDER, 12));
+        projectsCardPortrait.setClipChildren(true);
+        projectsCardPortrait.setClipToPadding(true);
 
         TextView tvProjHeadP = new TextView(context);
         tvProjHeadP.setText("專案列表");
@@ -396,12 +450,16 @@ public final class AgentDeckView extends FrameLayout {
         // Status ScrollView (Portrait)
         statusScrollViewPortrait = new ScrollView(context);
         statusScrollViewPortrait.setFillViewport(true);
-        statusScrollViewPortrait.setClipToPadding(false);
+        statusScrollViewPortrait.setClipToPadding(true);
+        statusScrollViewPortrait.setClipChildren(true);
+        statusScrollViewPortrait.setVerticalScrollBarEnabled(false);
 
         statusCardPortrait = new LinearLayout(context);
         statusCardPortrait.setOrientation(LinearLayout.VERTICAL);
         statusCardPortrait.setPadding((int) dp(16), (int) dp(16), (int) dp(16), (int) dp(16));
         statusCardPortrait.setBackground(createCardDrawable(SURFACE, BORDER, 16));
+        statusCardPortrait.setClipChildren(true);
+        statusCardPortrait.setClipToPadding(true);
 
         // Workspace fields (Portrait)
         tvStatusLabelP = new TextView(context);
@@ -409,24 +467,38 @@ public final class AgentDeckView extends FrameLayout {
         tvStatusLabelP.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
 
         tvStatusTitleP = new TextView(context);
-        tvStatusTitleP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+        tvStatusTitleP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         tvStatusTitleP.setTextColor(TEXT_PRIMARY);
         tvStatusTitleP.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvStatusTitleP.setMaxLines(2);
+        tvStatusTitleP.setMaxLines(1);
         tvStatusTitleP.setEllipsize(TextUtils.TruncateAt.END);
 
         statusMarkP = new StatusMarkView(context);
 
-        LinearLayout topRowP = new LinearLayout(context);
-        topRowP.setOrientation(LinearLayout.HORIZONTAL);
-        topRowP.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout leftColP = new LinearLayout(context);
-        leftColP.setOrientation(LinearLayout.VERTICAL);
-        leftColP.addView(tvStatusLabelP);
-        leftColP.addView(tvStatusTitleP);
-        topRowP.addView(leftColP, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        topRowP.addView(statusMarkP, new LinearLayout.LayoutParams((int) dp(44), (int) dp(44)));
-        statusCardPortrait.addView(topRowP);
+        LinearLayout topHeaderColP = new LinearLayout(context);
+        topHeaderColP.setOrientation(LinearLayout.VERTICAL);
+        topHeaderColP.addView(tvStatusLabelP);
+
+        LinearLayout statusMainRowP = new LinearLayout(context);
+        statusMainRowP.setOrientation(LinearLayout.HORIZONTAL);
+        statusMainRowP.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout.LayoutParams lpTitleP = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lpTitleP.rightMargin = (int) dp(4);
+        statusMainRowP.addView(tvStatusTitleP, lpTitleP);
+
+        tvMetric1ValP = createMetricCard(context, statusMainRowP, "經過時間", COLOR_CYAN);
+        tvMetric2ValP = createMetricCard(context, statusMainRowP, "對話 Token", COLOR_BLUE);
+
+        LinearLayout.LayoutParams lpMarkP = new LinearLayout.LayoutParams((int) dp(36), (int) dp(36));
+        lpMarkP.leftMargin = (int) dp(4);
+        statusMainRowP.addView(statusMarkP, lpMarkP);
+
+        LinearLayout.LayoutParams lpMainRowP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lpMainRowP.topMargin = (int) dp(2);
+        topHeaderColP.addView(statusMainRowP, lpMainRowP);
+
+        statusCardPortrait.addView(topHeaderColP);
 
         tvSubTitleP = new TextView(context);
         tvSubTitleP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -434,65 +506,53 @@ public final class AgentDeckView extends FrameLayout {
         tvSubTitleP.setMaxLines(2);
         tvSubTitleP.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lpSubP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpSubP.topMargin = (int) dp(4);
+        lpSubP.topMargin = (int) dp(6);
         statusCardPortrait.addView(tvSubTitleP, lpSubP);
 
         activityBarP = new ActivityBarView(context);
-        LinearLayout.LayoutParams lpBarP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (int) dp(58));
-        lpBarP.topMargin = (int) dp(12);
+        LinearLayout.LayoutParams lpBarP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lpBarP.topMargin = (int) dp(10);
         statusCardPortrait.addView(activityBarP, lpBarP);
 
-        // Metrics Row (Portrait)
-        LinearLayout metricsRowP = new LinearLayout(context);
-        metricsRowP.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lpMetRowP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpMetRowP.topMargin = (int) dp(16);
-
-        tvMetric1ValP = createMetricCard(context, metricsRowP, "經過時間", COLOR_CYAN);
-        tvMetric2ValP = createMetricCard(context, metricsRowP, "對話 Token", COLOR_BLUE);
-        tvMetric3ValP = createMetricCard(context, metricsRowP, "AGENT", COLOR_PURPLE);
-        statusCardPortrait.addView(metricsRowP, lpMetRowP);
-
-        // Recent Event (Portrait)
+        // Recent Event (Portrait) - Placed directly under step progress bar with vertical scroll
         recentEventCardP = new LinearLayout(context);
         recentEventCardP.setOrientation(LinearLayout.VERTICAL);
-        recentEventCardP.setPadding((int) dp(12), (int) dp(10), (int) dp(12), (int) dp(10));
+        recentEventCardP.setPadding((int) dp(14), (int) dp(12), (int) dp(14), (int) dp(12));
         recentEventCardP.setBackground(createCardDrawable(SURFACE_ALT, BORDER, 10));
+
+        LinearLayout evHeaderRowP = new LinearLayout(context);
+        evHeaderRowP.setOrientation(LinearLayout.HORIZONTAL);
+        evHeaderRowP.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView tvEvTitleP = new TextView(context);
         tvEvTitleP.setText("最新事件");
-        tvEvTitleP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        tvEvTitleP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tvEvTitleP.setTextColor(TEXT_DIM);
         tvEvTitleP.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        recentEventCardP.addView(tvEvTitleP);
+        evHeaderRowP.addView(tvEvTitleP, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        LinearLayout evRowP = new LinearLayout(context);
-        evRowP.setOrientation(LinearLayout.HORIZONTAL);
-        tvEventMessageP = new TextView(context);
-        tvEventMessageP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tvEventMessageP.setMaxLines(2);
-        tvEventMessageP.setEllipsize(TextUtils.TruncateAt.END);
-        evRowP.addView(tvEventMessageP, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        recentEventCardP.addView(evHeaderRowP, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        tvEventTimeP = new TextView(context);
-        tvEventTimeP.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        tvEventTimeP.setTextColor(TEXT_MUTED);
-        LinearLayout.LayoutParams lpTimeP = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lpTimeP.leftMargin = (int) dp(8);
-        evRowP.addView(tvEventTimeP, lpTimeP);
+        ScrollView eventScrollViewP = new ScrollView(context);
+        eventScrollViewP.setVerticalScrollBarEnabled(true);
 
-        LinearLayout.LayoutParams lpEvRowP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpEvRowP.topMargin = (int) dp(4);
-        recentEventCardP.addView(evRowP, lpEvRowP);
+        eventListContainerP = new LinearLayout(context);
+        eventListContainerP.setOrientation(LinearLayout.VERTICAL);
+
+        eventScrollViewP.addView(eventListContainerP, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams lpEvScrollP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (int) dp(120));
+        lpEvScrollP.topMargin = (int) dp(6);
+        recentEventCardP.addView(eventScrollViewP, lpEvScrollP);
 
         LinearLayout.LayoutParams lpEvCardP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpEvCardP.topMargin = (int) dp(12);
+        lpEvCardP.topMargin = (int) dp(14);
         statusCardPortrait.addView(recentEventCardP, lpEvCardP);
 
         statusScrollViewPortrait.addView(statusCardPortrait, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams lpScrollP = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
-        lpScrollP.topMargin = (int) dp(8);
+        lpScrollP.topMargin = (int) dp(10);
         portraitLayout.addView(statusScrollViewPortrait, lpScrollP);
 
         // Fixed Action Dock (Portrait)
@@ -509,13 +569,21 @@ public final class AgentDeckView extends FrameLayout {
         // --- LANDSCAPE LAYOUT ---
         landscapeLayout = new LinearLayout(context);
         landscapeLayout.setOrientation(LinearLayout.HORIZONTAL);
+        landscapeLayout.setClipChildren(true);
+        landscapeLayout.setClipToPadding(true);
 
         // Left Rail Projects (Landscape)
         ScrollView leftRailScrollView = new ScrollView(context);
+        leftRailScrollView.setVerticalScrollBarEnabled(false);
+        leftRailScrollView.setClipChildren(true);
+        leftRailScrollView.setClipToPadding(true);
+
         projectsCardLandscape = new LinearLayout(context);
         projectsCardLandscape.setOrientation(LinearLayout.VERTICAL);
         projectsCardLandscape.setPadding((int) dp(12), (int) dp(10), (int) dp(12), (int) dp(10));
         projectsCardLandscape.setBackground(createCardDrawable(SURFACE_ALT, BORDER, 12));
+        projectsCardLandscape.setClipChildren(true);
+        projectsCardLandscape.setClipToPadding(true);
 
         TextView tvProjHeadL = new TextView(context);
         tvProjHeadL.setText("專案列表");
@@ -532,21 +600,27 @@ public final class AgentDeckView extends FrameLayout {
 
         leftRailScrollView.addView(projectsCardLandscape, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams lpLeftRail = new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.32f);
-        lpLeftRail.rightMargin = (int) dp(10);
+        lpLeftRail.rightMargin = (int) dp(12);
         landscapeLayout.addView(leftRailScrollView, lpLeftRail);
 
         // Right Workspace (Landscape)
         LinearLayout rightWorkspace = new LinearLayout(context);
         rightWorkspace.setOrientation(LinearLayout.VERTICAL);
+        rightWorkspace.setClipChildren(true);
+        rightWorkspace.setClipToPadding(true);
 
         statusScrollViewLandscape = new ScrollView(context);
         statusScrollViewLandscape.setFillViewport(true);
-        statusScrollViewLandscape.setClipToPadding(false);
+        statusScrollViewLandscape.setClipToPadding(true);
+        statusScrollViewLandscape.setClipChildren(true);
+        statusScrollViewLandscape.setVerticalScrollBarEnabled(false);
 
         statusCardLandscape = new LinearLayout(context);
         statusCardLandscape.setOrientation(LinearLayout.VERTICAL);
         statusCardLandscape.setPadding((int) dp(16), (int) dp(16), (int) dp(16), (int) dp(16));
         statusCardLandscape.setBackground(createCardDrawable(SURFACE, BORDER, 16));
+        statusCardLandscape.setClipChildren(true);
+        statusCardLandscape.setClipToPadding(true);
 
         // Workspace fields (Landscape)
         tvStatusLabelL = new TextView(context);
@@ -554,24 +628,38 @@ public final class AgentDeckView extends FrameLayout {
         tvStatusLabelL.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
 
         tvStatusTitleL = new TextView(context);
-        tvStatusTitleL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+        tvStatusTitleL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         tvStatusTitleL.setTextColor(TEXT_PRIMARY);
         tvStatusTitleL.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvStatusTitleL.setMaxLines(2);
+        tvStatusTitleL.setMaxLines(1);
         tvStatusTitleL.setEllipsize(TextUtils.TruncateAt.END);
 
         statusMarkL = new StatusMarkView(context);
 
-        LinearLayout topRowL = new LinearLayout(context);
-        topRowL.setOrientation(LinearLayout.HORIZONTAL);
-        topRowL.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout leftColL = new LinearLayout(context);
-        leftColL.setOrientation(LinearLayout.VERTICAL);
-        leftColL.addView(tvStatusLabelL);
-        leftColL.addView(tvStatusTitleL);
-        topRowL.addView(leftColL, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        topRowL.addView(statusMarkL, new LinearLayout.LayoutParams((int) dp(44), (int) dp(44)));
-        statusCardLandscape.addView(topRowL);
+        LinearLayout topHeaderColL = new LinearLayout(context);
+        topHeaderColL.setOrientation(LinearLayout.VERTICAL);
+        topHeaderColL.addView(tvStatusLabelL);
+
+        LinearLayout statusMainRowL = new LinearLayout(context);
+        statusMainRowL.setOrientation(LinearLayout.HORIZONTAL);
+        statusMainRowL.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout.LayoutParams lpTitleL = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lpTitleL.rightMargin = (int) dp(4);
+        statusMainRowL.addView(tvStatusTitleL, lpTitleL);
+
+        tvMetric1ValL = createMetricCard(context, statusMainRowL, "經過時間", COLOR_CYAN);
+        tvMetric2ValL = createMetricCard(context, statusMainRowL, "對話 Token", COLOR_BLUE);
+
+        LinearLayout.LayoutParams lpMarkL = new LinearLayout.LayoutParams((int) dp(36), (int) dp(36));
+        lpMarkL.leftMargin = (int) dp(4);
+        statusMainRowL.addView(statusMarkL, lpMarkL);
+
+        LinearLayout.LayoutParams lpMainRowL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lpMainRowL.topMargin = (int) dp(2);
+        topHeaderColL.addView(statusMainRowL, lpMainRowL);
+
+        statusCardLandscape.addView(topHeaderColL);
 
         tvSubTitleL = new TextView(context);
         tvSubTitleL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -579,59 +667,47 @@ public final class AgentDeckView extends FrameLayout {
         tvSubTitleL.setMaxLines(2);
         tvSubTitleL.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lpSubL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpSubL.topMargin = (int) dp(4);
+        lpSubL.topMargin = (int) dp(6);
         statusCardLandscape.addView(tvSubTitleL, lpSubL);
 
         activityBarL = new ActivityBarView(context);
-        LinearLayout.LayoutParams lpBarL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (int) dp(58));
-        lpBarL.topMargin = (int) dp(12);
+        LinearLayout.LayoutParams lpBarL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lpBarL.topMargin = (int) dp(10);
         statusCardLandscape.addView(activityBarL, lpBarL);
-
-        // Metrics Row (Landscape)
-        LinearLayout metricsRowL = new LinearLayout(context);
-        metricsRowL.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lpMetRowL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpMetRowL.topMargin = (int) dp(16);
-
-        tvMetric1ValL = createMetricCard(context, metricsRowL, "經過時間", COLOR_CYAN);
-        tvMetric2ValL = createMetricCard(context, metricsRowL, "對話 Token", COLOR_BLUE);
-        tvMetric3ValL = createMetricCard(context, metricsRowL, "AGENT", COLOR_PURPLE);
-        statusCardLandscape.addView(metricsRowL, lpMetRowL);
 
         // Recent Event (Landscape)
         recentEventCardL = new LinearLayout(context);
         recentEventCardL.setOrientation(LinearLayout.VERTICAL);
-        recentEventCardL.setPadding((int) dp(12), (int) dp(10), (int) dp(12), (int) dp(10));
+        recentEventCardL.setPadding((int) dp(14), (int) dp(12), (int) dp(14), (int) dp(12));
         recentEventCardL.setBackground(createCardDrawable(SURFACE_ALT, BORDER, 10));
+
+        LinearLayout evHeaderRowL = new LinearLayout(context);
+        evHeaderRowL.setOrientation(LinearLayout.HORIZONTAL);
+        evHeaderRowL.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView tvEvTitleL = new TextView(context);
         tvEvTitleL.setText("最新事件");
-        tvEvTitleL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        tvEvTitleL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tvEvTitleL.setTextColor(TEXT_DIM);
         tvEvTitleL.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        recentEventCardL.addView(tvEvTitleL);
+        evHeaderRowL.addView(tvEvTitleL, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        LinearLayout evRowL = new LinearLayout(context);
-        evRowL.setOrientation(LinearLayout.HORIZONTAL);
-        tvEventMessageL = new TextView(context);
-        tvEventMessageL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tvEventMessageL.setMaxLines(2);
-        tvEventMessageL.setEllipsize(TextUtils.TruncateAt.END);
-        evRowL.addView(tvEventMessageL, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        recentEventCardL.addView(evHeaderRowL, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        tvEventTimeL = new TextView(context);
-        tvEventTimeL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        tvEventTimeL.setTextColor(TEXT_MUTED);
-        LinearLayout.LayoutParams lpTimeL = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lpTimeL.leftMargin = (int) dp(8);
-        evRowL.addView(tvEventTimeL, lpTimeL);
+        ScrollView eventScrollViewL = new ScrollView(context);
+        eventScrollViewL.setVerticalScrollBarEnabled(true);
 
-        LinearLayout.LayoutParams lpEvRowL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpEvRowL.topMargin = (int) dp(4);
-        recentEventCardL.addView(evRowL, lpEvRowL);
+        eventListContainerL = new LinearLayout(context);
+        eventListContainerL.setOrientation(LinearLayout.VERTICAL);
+
+        eventScrollViewL.addView(eventListContainerL, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams lpEvScrollL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (int) dp(120));
+        lpEvScrollL.topMargin = (int) dp(6);
+        recentEventCardL.addView(eventScrollViewL, lpEvScrollL);
 
         LinearLayout.LayoutParams lpEvCardL = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lpEvCardL.topMargin = (int) dp(12);
+        lpEvCardL.topMargin = (int) dp(14);
         statusCardLandscape.addView(recentEventCardL, lpEvCardL);
 
         statusScrollViewLandscape.addView(statusCardLandscape, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -652,7 +728,6 @@ public final class AgentDeckView extends FrameLayout {
 
         // Setup Button OnClick Listeners
         View.OnClickListener onReject = v -> {
-            performLongPressHaptic();
             setPendingAction("reject");
             if (actionListener != null) {
                 actionListener.onAction("reject", dashboard.current != null ? dashboard.current.targetId : null);
@@ -662,7 +737,6 @@ public final class AgentDeckView extends FrameLayout {
         btnRejectL.setOnClickListener(onReject);
 
         View.OnClickListener onApprove = v -> {
-            performConfirmHaptic();
             setPendingAction("approve");
             if (actionListener != null) {
                 actionListener.onAction("approve", dashboard.current != null ? dashboard.current.targetId : null);
@@ -676,12 +750,12 @@ public final class AgentDeckView extends FrameLayout {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setPadding((int) dp(6), (int) dp(8), (int) dp(6), (int) dp(8));
+        card.setPadding((int) dp(6), (int) dp(5), (int) dp(6), (int) dp(5));
         card.setBackground(createCardDrawable(SURFACE_ALT, BORDER, 8));
 
         TextView tvL = new TextView(context);
         tvL.setText(labelText);
-        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         tvL.setTextColor(TEXT_MUTED);
         tvL.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         tvL.setGravity(Gravity.CENTER);
@@ -695,18 +769,19 @@ public final class AgentDeckView extends FrameLayout {
         tvV.setMaxLines(1);
         tvV.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lpV = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lpV.topMargin = (int) dp(4);
+        lpV.topMargin = (int) dp(2);
         card.addView(tvV, lpV);
 
         LinearLayout.LayoutParams lpCard = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        lpCard.rightMargin = (int) dp(4);
-        lpCard.leftMargin = (int) dp(4);
+        lpCard.rightMargin = (int) dp(3);
+        lpCard.leftMargin = (int) dp(3);
         row.addView(card, lpCard);
         return tvV;
     }
 
     private Button createActionButton(Context context, LinearLayout dock, int normalBg, int textColor) {
         Button btn = new Button(context);
+        btn.setHapticFeedbackEnabled(false);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         btn.setTextColor(textColor);
         btn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -725,7 +800,21 @@ public final class AgentDeckView extends FrameLayout {
         tvConnection.setText(connected ? "本機在線" : "等待 Bridge");
         tvConnection.setTextColor(connected ? COLOR_GREEN : TEXT_MUTED);
         dotConnection.setConnected(connected);
-        robotHeadHeader.setColor(COLOR_BLUE);
+
+        boolean isLandscape = getWidth() > getHeight() || getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        boolean compactUsage = !isLandscape;
+
+        if (dashboard.current != null && dashboard.current.codexUsage != null) {
+            tvCodexHeader.setText(LayoutPolicyHelper.formatCodexHeader(dashboard.current.codexUsage, compactUsage));
+        } else {
+            tvCodexHeader.setText(LayoutPolicyHelper.formatCodexHeader(null, compactUsage));
+        }
+
+        if (dashboard.current != null && dashboard.current.antigravityUsage != null) {
+            tvAntigravityHeader.setText(LayoutPolicyHelper.formatAntigravityHeader(dashboard.current.antigravityUsage, compactUsage));
+        } else {
+            tvAntigravityHeader.setText(LayoutPolicyHelper.formatAntigravityHeader(null, compactUsage));
+        }
 
         if (dashboard.current == null) {
             emptyContainer.setVisibility(VISIBLE);
@@ -735,8 +824,6 @@ public final class AgentDeckView extends FrameLayout {
         }
 
         emptyContainer.setVisibility(GONE);
-
-        boolean isLandscape = getWidth() > getHeight();
         portraitLayout.setVisibility(isLandscape ? GONE : VISIBLE);
         landscapeLayout.setVisibility(isLandscape ? VISIBLE : GONE);
 
@@ -748,9 +835,9 @@ public final class AgentDeckView extends FrameLayout {
 
         // Update Workspace details
         updateWorkspace(state, tvStatusLabelP, tvStatusTitleP, statusMarkP, tvSubTitleP, activityBarP,
-                tvMetric1ValP, tvMetric2ValP, tvMetric3ValP, recentEventCardP, tvEventMessageP, tvEventTimeP);
+                tvMetric1ValP, tvMetric2ValP, recentEventCardP, eventListContainerP);
         updateWorkspace(state, tvStatusLabelL, tvStatusTitleL, statusMarkL, tvSubTitleL, activityBarL,
-                tvMetric1ValL, tvMetric2ValL, tvMetric3ValL, recentEventCardL, tvEventMessageL, tvEventTimeL);
+                tvMetric1ValL, tvMetric2ValL, recentEventCardL, eventListContainerL);
 
         // Update Action Dock Buttons
         updateActionDock(state, actionDockPortrait, btnRejectP, btnApproveP);
@@ -771,6 +858,7 @@ public final class AgentDeckView extends FrameLayout {
             card.setPadding((int) dp(10), (int) dp(8), (int) dp(10), (int) dp(8));
             card.setMinimumHeight((int) dp(48));
 
+            card.setHapticFeedbackEnabled(false);
             card.setFocusable(true);
             card.setClickable(true);
             card.setSelected(selected);
@@ -782,7 +870,6 @@ public final class AgentDeckView extends FrameLayout {
             card.setContentDescription("專案：" + p.project + "，狀態：" + p.statusLabel() + (selected ? "，已選取" : "，未選取"));
 
             card.setOnClickListener(v -> {
-                performKeyHaptic();
                 setPendingAction("select_project");
                 if (actionListener != null) {
                     actionListener.onAction("select_project", p.eventId);
@@ -833,8 +920,8 @@ public final class AgentDeckView extends FrameLayout {
     private void updateWorkspace(DashboardState.AgentState state,
                                  TextView tvLabel, TextView tvTitle, StatusMarkView statusMark,
                                  TextView tvSub, ActivityBarView activityBar,
-                                 TextView tvM1, TextView tvM2, TextView tvM3,
-                                 LinearLayout recentCard, TextView tvEvMsg, TextView tvEvTime) {
+                                 TextView tvM1, TextView tvM2,
+                                 LinearLayout recentCard, LinearLayout eventListContainer) {
         int accent = statusColor(state);
         tvLabel.setText("目前 Agent 狀態");
         tvLabel.setTextColor(accent);
@@ -842,10 +929,8 @@ public final class AgentDeckView extends FrameLayout {
         tvTitle.setText(state.statusLabel());
         statusMark.setState(state);
 
-        String sub = state.conversation.isBlank() ? state.project : state.project + " / " + state.conversation;
+        String sub = (state.conversation != null && !state.conversation.isBlank()) ? state.conversation : (state.project != null ? state.project : "");
         tvSub.setText(sub);
-
-        activityBar.setState(state);
 
         tvM1.setText(state.elapsedLabel());
         tvM2.setText(TokenFormatter.formatCompact(state.conversationTokens));
@@ -853,13 +938,75 @@ public final class AgentDeckView extends FrameLayout {
             ((View) tvM2.getParent()).setContentDescription("對話 Token：" + TokenFormatter.formatFull(state.conversationTokens));
         }
 
-        tvM3.setText(state.agent.toUpperCase(Locale.ROOT));
+        boolean isCompleted = "completed".equals(state.status);
 
+        activityBar.setVisibility(isCompleted ? GONE : VISIBLE);
         recentCard.setVisibility(VISIBLE);
-        tvEvMsg.setText(state.message);
-        tvEvMsg.setTextColor(accent);
-        String time = state.timestamp.length() >= 19 ? state.timestamp.substring(11, 19) : "";
-        tvEvTime.setText(time);
+
+        if (!isCompleted) {
+            activityBar.setState(state);
+        }
+        updateRecentEvents(state, eventListContainer);
+    }
+
+    private void updateRecentEvents(DashboardState.AgentState state, LinearLayout container) {
+        container.removeAllViews();
+        List<DashboardState.RecentEvent> events = state.recentEvents;
+        if (events == null || events.isEmpty()) {
+            if (state.message != null && !state.message.isBlank()) {
+                events = java.util.Collections.singletonList(new DashboardState.RecentEvent("status", state.message, null));
+            } else {
+                events = java.util.Collections.emptyList();
+            }
+        }
+
+        Context context = container.getContext();
+        for (int i = 0; i < events.size(); i++) {
+            DashboardState.RecentEvent ev = events.get(i);
+
+            LinearLayout itemLayout = new LinearLayout(context);
+            itemLayout.setOrientation(LinearLayout.VERTICAL);
+            if (i > 0) {
+                LinearLayout.LayoutParams lpItem = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                lpItem.topMargin = (int) dp(10);
+                itemLayout.setLayoutParams(lpItem);
+            }
+
+            LinearLayout headerRow = new LinearLayout(context);
+            headerRow.setOrientation(LinearLayout.HORIZONTAL);
+            headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            EventGlyphView glyphView = new EventGlyphView(context);
+            glyphView.setKind(ev.kind);
+            LinearLayout.LayoutParams lpIcon = new LinearLayout.LayoutParams((int) dp(15), (int) dp(15));
+            headerRow.addView(glyphView, lpIcon);
+
+            TextView tvLabel = new TextView(context);
+            tvLabel.setText(ev.label);
+            tvLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tvLabel.setTextColor(TEXT_DIM);
+            tvLabel.setSingleLine(true);
+            tvLabel.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lpLabel = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+            lpLabel.leftMargin = (int) dp(8);
+            headerRow.addView(tvLabel, lpLabel);
+
+            itemLayout.addView(headerRow, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            if (ev.content != null && !ev.content.isBlank()) {
+                TextView tvContent = new TextView(context);
+                tvContent.setText(ev.content);
+                tvContent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                tvContent.setTextColor(TEXT_PRIMARY);
+                tvContent.setLineSpacing(dp(2), 1.1f);
+                LinearLayout.LayoutParams lpContent = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                lpContent.topMargin = (int) dp(4);
+                lpContent.leftMargin = (int) dp(24);
+                itemLayout.addView(tvContent, lpContent);
+            }
+
+            container.addView(itemLayout);
+        }
     }
 
     private void updateActionDock(DashboardState.AgentState state, LinearLayout dockView, Button btnReject, Button btnApprove) {
@@ -953,7 +1100,6 @@ public final class AgentDeckView extends FrameLayout {
                         touchStartX, touchStartY, ev.getX(), ev.getY(), dp(48), 1.5f
                 );
                 if (dir != null) {
-                    performKeyHaptic();
                     setPendingAction(dir.actionName);
                     actionListener.onAction(dir.actionName, null);
                 }
@@ -969,6 +1115,72 @@ public final class AgentDeckView extends FrameLayout {
     }
 
     // Pure Decorative Views (importantForAccessibility = NO)
+    private static class EventGlyphView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+        private String kind = "status";
+
+        public EventGlyphView(Context context) {
+            super(context);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        public void setKind(String kind) {
+            this.kind = kind != null ? kind : "status";
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float pad = Math.min(w, h) * 0.1f;
+            float cx = w / 2f;
+            float cy = h / 2f;
+
+            paint.setColor(TEXT_DIM);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.2f, getResources().getDisplayMetrics()));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+
+            if ("command".equals(kind)) {
+                rect.set(pad, pad, w - pad, h - pad);
+                canvas.drawRoundRect(rect, pad * 1.5f, pad * 1.5f, paint);
+                path.reset();
+                path.moveTo(pad + w * 0.22f, cy - h * 0.18f);
+                path.lineTo(pad + w * 0.42f, cy);
+                path.lineTo(pad + w * 0.22f, cy + h * 0.18f);
+                canvas.drawPath(path, paint);
+                canvas.drawLine(pad + w * 0.48f, cy + h * 0.18f, w - pad - w * 0.2f, cy + h * 0.18f, paint);
+            } else if ("reply".equals(kind)) {
+                rect.set(pad, pad, w - pad, h - pad * 2.2f);
+                canvas.drawRoundRect(rect, pad * 1.5f, pad * 1.5f, paint);
+                path.reset();
+                path.moveTo(pad + w * 0.2f, h - pad * 2.2f);
+                path.lineTo(pad + w * 0.15f, h - pad);
+                path.lineTo(pad + w * 0.4f, h - pad * 2.2f);
+                canvas.drawPath(path, paint);
+                canvas.drawLine(pad + w * 0.2f, cy - h * 0.12f, w - pad - w * 0.2f, cy - h * 0.12f, paint);
+            } else if ("tool".equals(kind)) {
+                rect.set(pad + w * 0.1f, pad, w - pad - w * 0.1f, h - pad);
+                canvas.drawRoundRect(rect, pad, pad, paint);
+                canvas.drawLine(pad + w * 0.28f, cy - h * 0.15f, w - pad - w * 0.28f, cy - h * 0.15f, paint);
+                canvas.drawLine(pad + w * 0.28f, cy + h * 0.15f, w - pad - w * 0.28f, cy + h * 0.15f, paint);
+            } else {
+                float r = Math.min(w, h) / 2f - pad;
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy - r * 0.35f, r * 0.15f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawLine(cx, cy - r * 0.05f, cx, cy + r * 0.5f, paint);
+            }
+        }
+    }
+
     private static class RobotHeadView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF headBounds = new RectF();
@@ -1163,9 +1375,8 @@ public final class AgentDeckView extends FrameLayout {
 
     private static class ActivityBarView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint labelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private DashboardState.AgentState state;
-        private static final int TOTAL_STEPS = 3;
 
         public ActivityBarView(Context context) {
             super(context);
@@ -1178,9 +1389,41 @@ public final class AgentDeckView extends FrameLayout {
 
         public void setState(DashboardState.AgentState state) {
             this.state = state;
+            int total = totalSteps(state);
+            int stage = Math.max(1, Math.min(currentStage(state), total));
             setContentDescription(state == null ? "工作階段" :
-                    "步驟 " + currentStage(state) + " / " + TOTAL_STEPS + "，" + state.statusLabel());
+                    "步驟 " + stage + " / " + total + "，" + ActivityStageHelper.progressTitle(state));
             invalidate();
+            requestLayout();
+        }
+
+        private StaticLayout createStaticLayout(String title, int availableWidth) {
+            if (availableWidth <= 0) availableWidth = 100;
+            labelPaint.setTextAlign(Paint.Align.LEFT);
+            labelPaint.setTextSize(dp(11));
+            labelPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                return StaticLayout.Builder.obtain(title, 0, title.length(), labelPaint, availableWidth)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .setLineSpacing(dp(2), 1.1f)
+                        .setMaxLines(3)
+                        .setEllipsize(TextUtils.TruncateAt.END)
+                        .build();
+            } else {
+                return new StaticLayout(title, labelPaint, availableWidth, Layout.Alignment.ALIGN_CENTER, 1.1f, dp(2), false);
+            }
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            int availableWidth = width > 0 ? (int) Math.max(dp(40), width - dp(32)) : (int) dp(280);
+            String title = (state != null) ? ActivityStageHelper.progressTitle(state) : "";
+            if (title == null) title = "";
+            StaticLayout layout = createStaticLayout(title, availableWidth);
+            int contentHeight = (int) Math.ceil(dp(38) + layout.getHeight() + dp(10));
+            int desiredHeight = Math.max((int) dp(54), contentHeight);
+            setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(desiredHeight, heightMeasureSpec));
         }
 
         @Override
@@ -1192,24 +1435,25 @@ public final class AgentDeckView extends FrameLayout {
             if (w <= 0 || h <= 0) return;
             if (state == null) return;
 
-            int activeStage = currentStage(state);
+            int totalSteps = totalSteps(state);
+            int activeStage = Math.max(1, Math.min(currentStage(state), totalSteps));
             int accent = stageColor(state);
-            float centerY = dp(24);
-            float left = dp(18);
-            float right = w - dp(18);
-            float gap = (right - left) / (TOTAL_STEPS - 1f);
+            float centerY = dp(20);
+            float left = dp(24);
+            float right = w - dp(24);
+            float gap = totalSteps > 1 ? (right - left) / (totalSteps - 1f) : 0f;
 
             paint.setStrokeWidth(dp(4));
             paint.setStrokeCap(Paint.Cap.ROUND);
-            for (int i = 0; i < TOTAL_STEPS - 1; i++) {
+            for (int i = 0; i < totalSteps - 1; i++) {
                 paint.setColor(i + 1 < activeStage ? COLOR_BLUE : BORDER);
                 canvas.drawLine(left + gap * i, centerY, left + gap * (i + 1), centerY, paint);
             }
 
             labelPaint.setTextAlign(Paint.Align.CENTER);
             labelPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            for (int i = 0; i < TOTAL_STEPS; i++) {
-                float x = left + gap * i;
+            for (int i = 0; i < totalSteps; i++) {
+                float x = totalSteps > 1 ? left + gap * i : (left + right) / 2f;
                 boolean active = i + 1 == activeStage;
                 boolean complete = i + 1 < activeStage;
                 int color = active ? accent : (complete ? COLOR_BLUE : TEXT_DIM);
@@ -1220,23 +1464,29 @@ public final class AgentDeckView extends FrameLayout {
                 labelPaint.setColor(SURFACE);
                 canvas.drawText(String.valueOf(i + 1), x, centerY + dp(3), labelPaint);
             }
-            labelPaint.setTextSize(dp(10));
+
+            labelPaint.setTextSize(dp(11));
             labelPaint.setColor(TEXT_PRIMARY);
-            canvas.drawText("步驟 " + activeStage + " / " + TOTAL_STEPS, w / 2f, dp(52), labelPaint);
+            String title = ActivityStageHelper.progressTitle(state);
+            float availableWidth = Math.max(0, w - dp(32));
+            StaticLayout layout = createStaticLayout(title, (int) availableWidth);
+
+            canvas.save();
+            canvas.translate(w / 2f - layout.getWidth() / 2f, dp(38));
+            layout.draw(canvas);
+            canvas.restore();
+
             if ("working".equals(state.status) || "waiting".equals(state.status)) {
                 postInvalidateOnAnimation();
             }
         }
 
+        private int totalSteps(DashboardState.AgentState value) {
+            return Math.max(1, ActivityStageHelper.totalSteps(value));
+        }
+
         private int currentStage(DashboardState.AgentState value) {
-            if ("completed".equals(value.status)) return TOTAL_STEPS;
-            if ("error".equals(value.status)) return 2;
-            if ("waiting".equals(value.status) || value.requiresAction) return 2;
-            if ("working".equals(value.status)) {
-                String message = value.message == null ? "" : value.message;
-                return message.startsWith("已完成") ? TOTAL_STEPS : 2;
-            }
-            return 1;
+            return ActivityStageHelper.currentStage(value);
         }
 
         private int stageColor(DashboardState.AgentState value) {

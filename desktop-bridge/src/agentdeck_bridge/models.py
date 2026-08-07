@@ -32,6 +32,64 @@ class DeviceAction(StrEnum):
     REJECT = "reject"
 
 
+class RecentEventKind(StrEnum):
+    COMMAND = "command"
+    TOOL = "tool"
+    REPLY = "reply"
+    STATUS = "status"
+
+
+@dataclass(frozen=True, slots=True)
+class RecentEvent:
+    kind: str
+    label: str
+    content: str | None = None
+
+    def payload(self) -> dict[str, Any]:
+        res: dict[str, Any] = {
+            "kind": self.kind if isinstance(self.kind, str) else self.kind.value,
+            "label": self.label[:180],
+        }
+        if self.content:
+            res["content"] = self.content[:1600]
+        return res
+
+
+@dataclass(frozen=True, slots=True)
+class CodexUsageData:
+    weekly_remaining_percent: int
+    reset_text: str
+    reset_date: str = ""
+    reset_available: int = 0
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "weekly_remaining_percent": self.weekly_remaining_percent,
+            "reset_text": self.reset_text,
+            "reset_date": self.reset_date,
+            "reset_available": self.reset_available,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AntigravityUsageData:
+    weekly_remaining_percent: int
+    weekly_refresh_text: str = ""
+    five_hour_remaining_percent: int | None = None
+    five_hour_refresh_text: str = ""
+
+    def payload(self) -> dict[str, Any]:
+        res: dict[str, Any] = {
+            "weekly_remaining_percent": self.weekly_remaining_percent,
+            "weekly_refresh_text": self.weekly_refresh_text,
+        }
+        if self.five_hour_remaining_percent is not None:
+            res["five_hour_remaining_percent"] = self.five_hour_remaining_percent
+        if self.five_hour_refresh_text:
+            res["five_hour_refresh_text"] = self.five_hour_refresh_text
+        return res
+
+
 @dataclass(slots=True)
 class AgentState:
     agent: str
@@ -54,6 +112,11 @@ class AgentState:
     usage_five_hour_remaining_percent: int | None = None
     usage_five_hour_refresh_text: str | None = None
     usage_buckets: tuple[UsageBucket, ...] = ()
+    codex_usage: CodexUsageData | None = None
+    antigravity_usage: AntigravityUsageData | None = None
+    steps: tuple[str, ...] | None = None
+    current_step: int | None = None
+    recent_events: tuple[RecentEvent, ...] = ()
     requires_action: bool = False
     actions: tuple[DeviceAction, ...] = ()
     target_id: str | None = None
@@ -105,6 +168,16 @@ class AgentState:
             payload["usage_five_hour_refresh_text"] = self.usage_five_hour_refresh_text
         if self.usage_buckets:
             payload["usage_buckets"] = [bucket.payload() for bucket in self.usage_buckets]
+        if self.codex_usage is not None:
+            payload["codex_usage"] = self.codex_usage.payload()
+        if self.antigravity_usage is not None:
+            payload["antigravity_usage"] = self.antigravity_usage.payload()
+        if self.steps:
+            payload["steps"] = list(self.steps)
+        if self.current_step is not None:
+            payload["current_step"] = self.current_step
+        if self.recent_events:
+            payload["recent_events"] = [e.payload() for e in self.recent_events[:6]]
         return payload
 
 

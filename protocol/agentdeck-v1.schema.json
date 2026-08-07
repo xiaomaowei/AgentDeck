@@ -79,6 +79,47 @@
             },
             "additionalProperties": false
           }
+        },
+        "codex_usage": {
+          "type": ["object", "null"],
+          "properties": {
+            "weekly_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "reset_text": { "type": "string", "maxLength": 64 },
+            "reset_date": { "type": "string", "maxLength": 16 },
+            "reset_available": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "antigravity_usage": {
+          "type": ["object", "null"],
+          "properties": {
+            "weekly_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "weekly_refresh_text": { "type": "string", "maxLength": 64 },
+            "five_hour_remaining_percent": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+            "five_hour_refresh_text": { "type": "string", "maxLength": 64 }
+          },
+          "additionalProperties": false
+        },
+        "steps": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "current_step": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "recent_events": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": ["kind", "label"],
+            "properties": {
+              "kind": { "enum": ["command", "tool", "reply", "status"] },
+              "label": { "type": "string", "minLength": 1, "maxLength": 180 },
+              "content": { "type": ["string", "null"], "maxLength": 1600 }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

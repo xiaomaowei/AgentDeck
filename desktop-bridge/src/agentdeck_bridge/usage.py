@@ -65,6 +65,7 @@ class UsageSnapshot:
     five_hour_remaining_percent: int | None = None
     five_hour_refresh_text: str = ""
     buckets: tuple[UsageBucket, ...] = ()
+    reset_text: str = ""
 
 
 def parse_usage(payload: dict[str, Any]) -> UsageSnapshot | None:
@@ -87,10 +88,14 @@ def parse_usage(payload: dict[str, Any]) -> UsageSnapshot | None:
         available = 0
 
     reset = datetime.fromtimestamp(reset_at, UTC).astimezone()
+    remaining = max(0, min(100, 100 - used_percent))
+    reset_text = f"{reset.month}/{reset.day} {reset.hour:02d}:{reset.minute:02d}"
     return UsageSnapshot(
-        remaining_percent=max(0, min(100, 100 - used_percent)),
+        remaining_percent=remaining,
         reset_date=f"{reset.month}/{reset.day}",
         reset_available=max(0, available),
+        weekly_remaining_percent=remaining,
+        reset_text=reset_text,
     )
 
 

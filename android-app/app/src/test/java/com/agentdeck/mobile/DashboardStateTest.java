@@ -125,7 +125,152 @@ public final class DashboardStateTest {
         assertFalse(state.current.requiresAction);
         assertNull(state.current.targetId);
         assertNull(state.current.usageRemaining);
+        assertNull(state.current.steps);
+        assertNull(state.current.currentStep);
+        assertNull(state.current.codexUsage);
+        assertNull(state.current.antigravityUsage);
         assertTrue(state.projects.isEmpty());
+    }
+
+    @Test
+    public void parsesDualProviderUsageFromJson() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_dual_usage\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"idle\",\n" +
+                "      \"codex_usage\": {\n" +
+                "        \"weekly_remaining_percent\": 80,\n" +
+                "        \"reset_text\": \"8/10 14:30\",\n" +
+                "        \"reset_date\": \"8/10\",\n" +
+                "        \"reset_available\": 0\n" +
+                "      },\n" +
+                "      \"antigravity_usage\": {\n" +
+                "        \"weekly_remaining_percent\": 96,\n" +
+                "        \"weekly_refresh_text\": \"Refreshes in 141h 33m\",\n" +
+                "        \"five_hour_remaining_percent\": 78,\n" +
+                "        \"five_hour_refresh_text\": \"Refreshes in 4m\"\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.codexUsage);
+        assertEquals(Integer.valueOf(80), state.current.codexUsage.weeklyRemainingPercent);
+        assertEquals("8/10 14:30", state.current.codexUsage.resetText);
+        assertEquals("8/10", state.current.codexUsage.resetDate);
+        assertEquals(Integer.valueOf(0), state.current.codexUsage.resetAvailable);
+
+        assertNotNull(state.current.antigravityUsage);
+        assertEquals(Integer.valueOf(96), state.current.antigravityUsage.weeklyRemainingPercent);
+        assertEquals("Refreshes in 141h 33m", state.current.antigravityUsage.weeklyRefreshText);
+        assertEquals(Integer.valueOf(78), state.current.antigravityUsage.fiveHourRemainingPercent);
+        assertEquals("Refreshes in 4m", state.current.antigravityUsage.fiveHourRefreshText);
+    }
+
+    @Test
+    public void parsesStepsAndCurrentStepFromJson() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_steps\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"working\",\n" +
+                "      \"steps\": [\"Step 1 Title\", \"Step 2 Title\", \"Step 3 Title\"],\n" +
+                "      \"current_step\": 2\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.steps);
+        assertEquals(3, state.current.steps.size());
+        assertEquals("Step 1 Title", state.current.steps.get(0));
+        assertEquals("Step 2 Title", state.current.steps.get(1));
+        assertEquals(Integer.valueOf(2), state.current.currentStep);
+    }
+
+    @Test
+    public void parsesRecentEventsFromJson() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_recent\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"completed\",\n" +
+                "      \"message\": \"Task completed\",\n" +
+                "      \"recent_events\": [\n" +
+                "        {\"kind\": \"command\", \"label\": \"執行了指令\"},\n" +
+                "        {\"kind\": \"reply\", \"label\": \"已回覆\", \"content\": \"單元測試已全部通過\"}\n" +
+                "      ]\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.recentEvents);
+        assertEquals(2, state.current.recentEvents.size());
+        assertEquals("command", state.current.recentEvents.get(0).kind);
+        assertEquals("執行了指令", state.current.recentEvents.get(0).label);
+        assertNull(state.current.recentEvents.get(0).content);
+        assertEquals("reply", state.current.recentEvents.get(1).kind);
+        assertEquals("已回覆", state.current.recentEvents.get(1).label);
+        assertEquals("單元測試已全部通過", state.current.recentEvents.get(1).content);
+    }
+
+    @Test
+    public void fallsBackToMessageWhenRecentEventsMissing() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_legacy\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"working\",\n" +
+                "      \"message\": \"Legacy message fallback\"\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.recentEvents);
+        assertEquals(1, state.current.recentEvents.size());
+        assertEquals("status", state.current.recentEvents.get(0).kind);
+        assertEquals("Legacy message fallback", state.current.recentEvents.get(0).label);
+        assertNull(state.current.recentEvents.get(0).content);
+    }
+
+    @Test
+    public void fallsBackToMessageWhenRecentEventsIsEmptyArray() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_empty_events\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"working\",\n" +
+                "      \"message\": \"Empty array fallback\",\n" +
+                "      \"recent_events\": []\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.recentEvents);
+        assertEquals(1, state.current.recentEvents.size());
+        assertEquals("status", state.current.recentEvents.get(0).kind);
+        assertEquals("Empty array fallback", state.current.recentEvents.get(0).label);
+        assertNull(state.current.recentEvents.get(0).content);
     }
 
     private DashboardState.AgentState createAgentState(String status, boolean requiresAction) throws JSONException {

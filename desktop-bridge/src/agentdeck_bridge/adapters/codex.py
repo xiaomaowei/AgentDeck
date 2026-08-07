@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
+from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import AgentState, AgentStatus, DeviceAction, resolve_project
+from ..models import AgentState, AgentStatus, DeviceAction, RecentEvent, resolve_project
+from ..redaction import redact_command
 from ..tokens import CodexTokenReader
 from .base import AgentAdapter, HookUpdate
 
 MAX_MESSAGE_LENGTH = 180
 MAX_CONVERSATION_NAME_LENGTH = 96
+MAX_STEP_COUNT = 10
+MAX_STEP_TITLE_LENGTH = 64
+MAX_SESSIONS_CACHE = 100
 PROMPT_SECTION_MARKER = "## My request for Codex:"
 SESSION_INDEX_PATH = Path.home() / ".codex" / "session_index.jsonl"
 
@@ -22,6 +28,7 @@ class CodexAdapter(AgentAdapter):
 
     def __init__(self, token_reader: CodexTokenReader | None = None) -> None:
         self.token_reader = token_reader or CodexTokenReader()
+        self._session_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     def translate(self, event: dict[str, Any]) -> HookUpdate:
         event_name = str(event.get("hook_event_name", "Unknown"))
@@ -33,6 +40,12 @@ class CodexAdapter(AgentAdapter):
         )
         project_id, project = resolve_project(event.get("cwd"))
         conversation_tokens = self.token_reader.get_conversation_tokens(session_id)
+        steps, current_step = self._resolve_steps(session_id, event_name, event)
+        recent_event = self._extract_recent_event(event_name, event, message)
+        recent_events = (recent_event,) if recent_event is not None else ()
+
+        if event_name == "SessionEnd":
+            self._clear_session(session_id)
 
         state = AgentState(
             agent=self.name,
@@ -45,6 +58,9 @@ class CodexAdapter(AgentAdapter):
             conversation_name_source=conversation_name_source,
             project_id=project_id,
             conversation_tokens=conversation_tokens,
+            steps=steps,
+            current_step=current_step,
+            recent_events=recent_events,
             requires_action=waiting,
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
             target_id=None,
@@ -56,6 +72,291 @@ class CodexAdapter(AgentAdapter):
             waits_for_action=waiting,
             remove_session=event_name == "SessionEnd",
         )
+
+    def _clear_session(self, session_id: str) -> None:
+        self._session_cache.pop(session_id, None)
+
+    def _remember_session(
+        self, session_id: str, steps: tuple[str, ...] | None, current_step: int | None
+    ) -> None:
+        if session_id in self._session_cache:
+            self._session_cache.move_to_end(session_id)
+        self._session_cache[session_id] = {"steps": steps, "current_step": current_step}
+        while len(self._session_cache) > MAX_SESSIONS_CACHE:
+            self._session_cache.popitem(last=False)
+
+    def _resolve_steps(
+        self, session_id: str, event_name: str, event: dict[str, Any]
+    ) -> tuple[tuple[str, ...] | None, int | None]:
+        nested_steps, nested_curr = self._extract_nested_update_plan(event)
+        if nested_steps is not None:
+            self._remember_session(session_id, nested_steps, nested_curr)
+            return nested_steps, nested_curr
+
+        event_steps, event_curr = self._extract_steps_from_event(event)
+        if event_steps is not None:
+            steps = event_steps
+            if event_curr is not None:
+                current_step = max(1, min(event_curr, len(steps)))
+            else:
+                cached = self._session_cache.get(session_id)
+                cached_curr = cached.get("current_step") if cached else None
+                current_step = max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+            self._remember_session(session_id, steps, current_step)
+            return steps, current_step
+
+        prompt_steps = None
+        if event_name == "UserPromptSubmit" or "prompt" in event:
+            prompt_steps = self._extract_steps_from_prompt(event.get("prompt"))
+
+        if prompt_steps is not None:
+            steps = prompt_steps
+            if event_curr is not None:
+                current_step = max(1, min(event_curr, len(steps)))
+            else:
+                cached = self._session_cache.get(session_id)
+                cached_curr = cached.get("current_step") if cached else None
+                current_step = max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+            self._remember_session(session_id, steps, current_step)
+            return steps, current_step
+
+        cached = self._session_cache.get(session_id)
+        if cached and cached.get("steps") is not None:
+            steps = cached["steps"]
+            raw_curr = event.get("current_step")
+            if raw_curr is None:
+                raw_curr = event.get("progress_step")
+
+            if raw_curr is not None:
+                try:
+                    val = int(raw_curr)
+                    current_step = max(1, min(val, len(steps)))
+                except (ValueError, TypeError):
+                    current_step = cached.get("current_step") or 1
+            else:
+                current_step = cached.get("current_step") or 1
+
+            self._remember_session(session_id, steps, current_step)
+            return steps, current_step
+
+        return None, None
+
+    @staticmethod
+    def _extract_nested_update_plan(
+        event: dict[str, Any]
+    ) -> tuple[tuple[str, ...] | None, int | None]:
+        tool_name = str(event.get("tool_name", "")).strip().lower()
+        if tool_name and tool_name != "update_plan":
+            return None, None
+        tool_input = event.get("tool_input")
+        if not isinstance(tool_input, dict):
+            return None, None
+        raw_plan = tool_input.get("plan")
+        if not isinstance(raw_plan, list):
+            return None, None
+
+        steps_list: list[str] = []
+        in_progress_idx: int | None = None
+        pending_idx: int | None = None
+
+        for item in raw_plan:
+            if len(steps_list) >= MAX_STEP_COUNT:
+                break
+            if not isinstance(item, dict):
+                continue
+            step_title = item.get("step") or item.get("title")
+            if not isinstance(step_title, str) or not step_title.strip():
+                continue
+
+            steps_list.append(step_title.strip()[:MAX_STEP_TITLE_LENGTH])
+            item_idx = len(steps_list)
+
+            status = str(item.get("status", "")).lower()
+            if status == "in_progress" and in_progress_idx is None:
+                in_progress_idx = item_idx
+            elif status == "pending" and pending_idx is None:
+                pending_idx = item_idx
+
+        if not steps_list:
+            return None, None
+
+        steps = tuple(steps_list)
+        if in_progress_idx is not None:
+            current_step = in_progress_idx
+        elif pending_idx is not None:
+            current_step = pending_idx
+        else:
+            current_step = len(steps)
+
+        return steps, current_step
+
+    @staticmethod
+    def _extract_steps(event: dict[str, Any]) -> tuple[tuple[str, ...] | None, int | None]:
+        steps, current_step = CodexAdapter._extract_steps_from_event(event)
+        if steps is not None and current_step is None:
+            current_step = 1
+        return steps, current_step
+
+    @staticmethod
+    def _extract_steps_from_event(
+        event: dict[str, Any]
+    ) -> tuple[tuple[str, ...] | None, int | None]:
+        raw_steps = None
+        for key in ("steps", "progress_steps", "plan"):
+            val = event.get(key)
+            if val is not None:
+                raw_steps = val
+                break
+
+        if not isinstance(raw_steps, list):
+            return None, None
+
+        steps_list: list[str] = []
+        for item in raw_steps:
+            title: str | None = None
+            if isinstance(item, str):
+                title = item.strip()
+            elif isinstance(item, dict):
+                t = item.get("title") or item.get("name") or item.get("label")
+                if isinstance(t, str):
+                    title = t.strip()
+            if title:
+                steps_list.append(title[:MAX_STEP_TITLE_LENGTH])
+            if len(steps_list) >= MAX_STEP_COUNT:
+                break
+
+        if not steps_list:
+            return None, None
+
+        steps = tuple(steps_list)
+
+        raw_curr = event.get("current_step")
+        if raw_curr is None:
+            raw_curr = event.get("progress_step")
+
+        current_step = None
+        if raw_curr is not None:
+            try:
+                if isinstance(raw_curr, (int, float, str)):
+                    val = int(raw_curr)
+                    if val < 1:
+                        current_step = 1
+                    elif val > len(steps):
+                        current_step = len(steps)
+                    else:
+                        current_step = val
+            except (ValueError, TypeError):
+                current_step = None
+
+        return steps, current_step
+
+    @staticmethod
+    def _is_valid_step_title(title: str, code_keywords: set[str]) -> bool:
+        if not title:
+            return False
+        if title.startswith(("<", "#", "http://", "https://")):
+            return False
+        if title.casefold().startswith("# files mentioned"):
+            return False
+        first_token = title.split()[0].lower().rstrip("():;")
+        if first_token in code_keywords:
+            return False
+        if any(sym in title for sym in ("=>", "};", "==", "!=", "print(", "console.log")):
+            return False
+        return True
+
+    @staticmethod
+    def _extract_steps_from_prompt(prompt: object) -> tuple[str, ...] | None:
+        if not isinstance(prompt, str) or not prompt.strip():
+            return None
+
+        marker_index = prompt.casefold().find(PROMPT_SECTION_MARKER.casefold())
+        content = (
+            prompt[marker_index + len(PROMPT_SECTION_MARKER) :]
+            if marker_index >= 0
+            else prompt
+        )
+
+        code_keywords = {
+            "import", "from", "def", "class", "return", "const", "let", "var",
+            "function", "public", "private", "protected", "package", "#include",
+            "using", "git", "cd", "npm", "pip", "python", "node", "curl", "wget",
+            "sudo", "chmod", "echo", "cat", "if", "else", "for", "while", "switch",
+            "try", "catch"
+        }
+
+        lines = content.splitlines()
+
+        # Try Numbered List
+        numbered_steps: list[str] = []
+        expected_num = 1
+        in_code_block = False
+        num_pattern = re.compile(r"^\s*(\d+)[\.\)]\s+(.+)$")
+
+        for raw_line in lines:
+            line_str = raw_line.strip()
+            if line_str.startswith("```") or line_str.startswith("~~~"):
+                in_code_block = not in_code_block
+                continue
+            if in_code_block or not line_str:
+                continue
+
+            match = num_pattern.match(raw_line)
+            if match:
+                num_val = int(match.group(1))
+                title = match.group(2).strip()
+
+                if CodexAdapter._is_valid_step_title(title, code_keywords):
+                    if expected_num == 1 and num_val != 1:
+                        continue
+                    if num_val == expected_num:
+                        numbered_steps.append(title[:MAX_STEP_TITLE_LENGTH])
+                        expected_num += 1
+                        if len(numbered_steps) >= MAX_STEP_COUNT:
+                            break
+                    else:
+                        break
+                else:
+                    if numbered_steps:
+                        break
+            else:
+                if numbered_steps:
+                    break
+
+        if numbered_steps:
+            return tuple(numbered_steps)
+
+        # Try Checkbox List
+        checkbox_steps: list[str] = []
+        in_code_block = False
+        cb_pattern = re.compile(r"^\s*[\-\*\+]\s*\[[ xX]?\]\s+(.+)$")
+
+        for raw_line in lines:
+            line_str = raw_line.strip()
+            if line_str.startswith("```") or line_str.startswith("~~~"):
+                in_code_block = not in_code_block
+                continue
+            if in_code_block or not line_str:
+                continue
+
+            match = cb_pattern.match(raw_line)
+            if match:
+                title = match.group(1).strip()
+                if CodexAdapter._is_valid_step_title(title, code_keywords):
+                    checkbox_steps.append(title[:MAX_STEP_TITLE_LENGTH])
+                    if len(checkbox_steps) >= MAX_STEP_COUNT:
+                        break
+                else:
+                    if checkbox_steps:
+                        break
+            else:
+                if checkbox_steps:
+                    break
+
+        if checkbox_steps:
+            return tuple(checkbox_steps)
+
+        return None
 
     @staticmethod
     def _conversation_name(
@@ -127,27 +428,122 @@ class CodexAdapter(AgentAdapter):
     def _status_and_message(event_name: str, event: dict[str, Any]) -> tuple[AgentStatus, str]:
         tool_name = str(event.get("tool_name", "tool"))
         tool_summary = CodexAdapter._tool_summary(tool_name, event.get("tool_input"))
+        if tool_summary == "指令":
+            tool_messages = {
+                "PreToolUse": "執行了指令",
+                "PostToolUse": "完成了指令",
+                "PermissionRequest": "需要確認指令",
+            }
+        else:
+            tool_messages = {
+                "PreToolUse": f"正在執行 {tool_summary}",
+                "PostToolUse": f"已完成 {tool_summary}",
+                "PermissionRequest": f"需要確認 {tool_summary}",
+            }
+
+        if event_name in tool_messages:
+            status = (
+                AgentStatus.WAITING if event_name == "PermissionRequest" else AgentStatus.WORKING
+            )
+            return status, tool_messages[event_name]
+
         mappings: dict[str, tuple[AgentStatus, str]] = {
             "SessionStart": (AgentStatus.IDLE, "Codex session ready"),
             "SessionEnd": (AgentStatus.IDLE, "Codex session ended"),
             "UserPromptSubmit": (AgentStatus.WORKING, "Task started"),
-            "PreToolUse": (AgentStatus.WORKING, f"正在執行 {tool_summary}"),
-            "PostToolUse": (AgentStatus.WORKING, f"已完成 {tool_summary}"),
-            "PermissionRequest": (
-                AgentStatus.WAITING,
-                f"需要確認 {tool_summary}",
-            ),
             "Stop": (AgentStatus.COMPLETED, "Task completed"),
         }
         return mappings.get(event_name, (AgentStatus.WORKING, f"Codex: {event_name}"))
 
     @staticmethod
     def _tool_summary(tool_name: str, tool_input: Any) -> str:
-        """Prefer useful hook input over a generic tool name for the device event line."""
+        """Return a clean event summary without leaking detailed command line or path parameters."""
+        lower_name = (tool_name or "").lower()
+        command_tools = {
+            "bash",
+            "shell",
+            "powershell",
+            "cmd",
+            "exec",
+            "terminal",
+            "shell_command",
+            "powershell_command",
+            "run_command",
+        }
+        is_command_tool = (
+            lower_name in command_tools
+            or any(kw in lower_name for kw in ("shell", "command", "exec"))
+            or (isinstance(tool_input, dict) and "command" in tool_input)
+        )
+        if is_command_tool:
+            return "指令"
+
         if isinstance(tool_input, dict):
-            for key in ("command", "description", "query", "file_path", "path"):
-                value = tool_input.get(key)
-                if isinstance(value, str) and value.strip():
-                    compact = " ".join(value.split())
-                    return compact[: MAX_MESSAGE_LENGTH - 5].rstrip()
-        return tool_name or "tool"
+            description = tool_input.get("description")
+            if isinstance(description, str) and description.strip():
+                compact = " ".join(description.split())
+                return compact[: MAX_MESSAGE_LENGTH - 5].rstrip()
+            if "file_path" in tool_input or "path" in tool_input:
+                return "檔案"
+
+        if lower_name in (
+            "fileedit",
+            "fileread",
+            "view_file",
+            "write_to_file",
+            "replace_file_content",
+        ):
+            return "檔案"
+
+        return tool_name or "指令"
+
+    @staticmethod
+    def _extract_recent_event(
+        event_name: str, event: dict[str, Any], message: str
+    ) -> RecentEvent | None:
+        if event_name in ("PreToolUse", "PostToolUse", "PermissionRequest"):
+            tool_name = str(event.get("tool_name", "tool"))
+            tool_summary = CodexAdapter._tool_summary(tool_name, event.get("tool_input"))
+            if tool_summary == "指令":
+                kind = "command"
+                tool_input = event.get("tool_input")
+                raw_command = (
+                    tool_input.get("command") if isinstance(tool_input, dict) else None
+                )
+                preview = redact_command(raw_command)
+                if preview:
+                    if event_name == "PreToolUse":
+                        label = f"正在執行 {preview}"
+                    elif event_name == "PostToolUse":
+                        label = f"已執行 {preview}"
+                    else:
+                        label = f"需要確認 {preview}"
+                else:
+                    if event_name == "PreToolUse":
+                        label = "執行了指令"
+                    elif event_name == "PostToolUse":
+                        label = "完成了指令"
+                    else:
+                        label = "需要確認指令"
+            else:
+                kind = "tool"
+                if event_name == "PreToolUse":
+                    label = f"正在執行 {tool_summary}"
+                elif event_name == "PostToolUse":
+                    label = f"已完成 {tool_summary}"
+                else:
+                    label = f"需要確認 {tool_summary}"
+            return RecentEvent(kind=kind, label=label[:180], content=None)
+
+        if event_name == "Stop":
+            last_reply = event.get("last_assistant_message")
+            if isinstance(last_reply, str):
+                normalized = last_reply.replace("\r\n", "\n").strip()
+                if normalized:
+                    return RecentEvent(
+                        kind="reply",
+                        label="已回覆",
+                        content=normalized[:1600],
+                    )
+
+        return None
