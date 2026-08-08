@@ -318,7 +318,7 @@ public final class AgentDeckView extends FrameLayout {
         tvAntigravityHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         tvAntigravityHeader.setTextColor(TEXT_MUTED);
         tvAntigravityHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvAntigravityHeader.setMaxLines(1);
+        tvAntigravityHeader.setMaxLines(2);
         tvAntigravityHeader.setEllipsize(TextUtils.TruncateAt.END);
 
         usageHeaderRow.addView(tvUsageSeparator, lpSep);
@@ -923,7 +923,9 @@ public final class AgentDeckView extends FrameLayout {
                                  TextView tvM1, TextView tvM2,
                                  LinearLayout recentCard, LinearLayout eventListContainer) {
         int accent = statusColor(state);
-        tvLabel.setText("目前 Agent 狀態");
+        tvLabel.setText(LayoutPolicyHelper.formatAgentStatusLabel(state.models));
+        tvLabel.setMaxLines(2);
+        tvLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tvLabel.setTextColor(accent);
 
         tvTitle.setText(state.statusLabel());

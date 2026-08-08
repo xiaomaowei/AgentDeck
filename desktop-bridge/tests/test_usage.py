@@ -2,6 +2,8 @@ from agentdeck_bridge.usage import (
     AntigravityUsage,
     CodexUsage,
     UsageSnapshot,
+    _strip_terminal_control,
+    bounded_append,
     parse_antigravity_usage,
     parse_usage,
 )
@@ -41,9 +43,11 @@ def test_parse_usage_creates_idle_screen_snapshot() -> None:
 
     assert snapshot is not None
     assert snapshot.remaining_percent == 74
+    assert type(snapshot.remaining_percent) is int
     assert snapshot.reset_date == "8/8"
     assert snapshot.reset_available == 1
     assert snapshot.weekly_remaining_percent == 74
+    assert type(snapshot.weekly_remaining_percent) is int
     assert snapshot.reset_text.startswith("8/8 ") and ":" in snapshot.reset_text
 
 
@@ -57,10 +61,18 @@ def test_parse_antigravity_usage_supports_ansi_and_multiple_quota_groups() -> No
     assert snapshot is not None
     assert snapshot.provider == "antigravity"
     assert snapshot.model_label == "Gemini Flash, Gemini Pro"
+    assert snapshot.remaining_percent == 96
+    assert type(snapshot.remaining_percent) is int
     assert snapshot.weekly_remaining_percent == 96
+    assert type(snapshot.weekly_remaining_percent) is int
     assert snapshot.weekly_refresh_text == "Refreshes in 141h 33m"
     assert snapshot.five_hour_remaining_percent == 78
+    assert type(snapshot.five_hour_remaining_percent) is int
     assert snapshot.five_hour_refresh_text == "Refreshes in 4m"
+    assert snapshot.gemini_five_hour_remaining_percent == 78.19
+    assert type(snapshot.gemini_five_hour_remaining_percent) is float
+    assert snapshot.buckets[0].remaining_percent == 96.26
+    assert type(snapshot.buckets[0].remaining_percent) is float
     assert snapshot.buckets[-1].label == "CLAUDE AND GPT MODELS weekly"
     assert snapshot.buckets[-1].refresh_text == "Quota available"
 
@@ -109,3 +121,20 @@ def test_antigravity_usage_rejects_non_quota_runner_output() -> None:
     usage = AntigravityUsage(runner=lambda: "The /usage command shows quota information.")
 
     assert usage._fetch() is None
+
+
+def test_bounded_append_preserves_short_buffer() -> None:
+    buf = bounded_append("hello ", "world", max_length=100)
+    assert buf == "hello world"
+
+
+def test_bounded_append_truncates_front_when_capacity_exceeded() -> None:
+    buf = bounded_append("abcdef", "ghij", max_length=5)
+    assert buf == "fghij"
+
+
+def test_bounded_append_preserves_cross_chunk_ansi_sequences() -> None:
+    chunk1 = "text \x1b["
+    chunk2 = "31mRED\x1b[0m text"
+    combined = bounded_append(chunk1, chunk2, max_length=100)
+    assert _strip_terminal_control(combined) == "text RED text"

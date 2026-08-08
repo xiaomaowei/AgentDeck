@@ -42,7 +42,7 @@ class UsageProvider(StrEnum):
 @dataclass(frozen=True, slots=True)
 class UsageBucket:
     label: str
-    remaining_percent: int
+    remaining_percent: float
     refresh_text: str = ""
 
     def payload(self) -> dict[str, Any]:
@@ -66,6 +66,10 @@ class UsageSnapshot:
     five_hour_refresh_text: str = ""
     buckets: tuple[UsageBucket, ...] = ()
     reset_text: str = ""
+    gemini_five_hour_remaining_percent: float | None = None
+    gemini_five_hour_refresh_text: str = ""
+    claude_five_hour_remaining_percent: float | None = None
+    claude_five_hour_refresh_text: str = ""
 
 
 def parse_usage(payload: dict[str, Any]) -> UsageSnapshot | None:
@@ -99,6 +103,21 @@ def parse_usage(payload: dict[str, Any]) -> UsageSnapshot | None:
     )
 
 
+MAX_ANTIGRAVITY_OUTPUT_LENGTH = 128 * 1024
+
+
+def bounded_append(buffer: str, chunk: str, max_length: int = MAX_ANTIGRAVITY_OUTPUT_LENGTH) -> str:
+    """Append chunk to buffer while bounding total length to max_length.
+
+    Retains the tail of the buffer when capacity is exceeded. Does not perform
+    per-chunk ANSI stripping so cross-chunk escape sequences remain intact.
+    """
+    combined = buffer + chunk
+    if len(combined) <= max_length:
+        return combined
+    return combined[-max_length:]
+
+
 def _strip_terminal_control(text: str) -> str:
     return ANSI_ESCAPE_RE.sub("", text).replace("\r", "")
 
@@ -107,8 +126,16 @@ def _is_group_heading(line: str) -> bool:
     return bool(re.fullmatch(r"[A-Z][A-Z0-9 &/+_.-]{2,}", line)) and not WINDOW_RE.match(line)
 
 
-def _clamp_percent(value: float) -> int:
-    return max(0, min(100, int(value)))
+_GEMINI_KEYWORDS = re.compile(r"gemini", re.IGNORECASE)
+_CLAUDE_KEYWORDS = re.compile(r"claude", re.IGNORECASE)
+
+
+def _clamp_percent(value: float) -> float:
+    clamped = max(0.0, min(100.0, float(value)))
+    rounded = round(clamped, 2)
+    if rounded.is_integer():
+        return float(int(rounded))
+    return float(f"{rounded:.2f}".rstrip("0"))
 
 
 def parse_antigravity_usage(output: str) -> UsageSnapshot | None:
@@ -126,15 +153,18 @@ def parse_antigravity_usage(output: str) -> UsageSnapshot | None:
     buckets: list[UsageBucket] = []
     current_group = "USAGE"
     current_window = ""
-    pending_percent: int | None = None
+    pending_percent: float | None = None
     pending_refresh = ""
     model_label = ""
 
     def flush_bucket() -> None:
         nonlocal pending_percent, pending_refresh, current_window
+
         if current_window and pending_percent is not None:
             label = f"{current_group} {current_window}".strip()
-            buckets.append(UsageBucket(label[:64], pending_percent, pending_refresh[:64]))
+            bucket = UsageBucket(label[:64], pending_percent, pending_refresh[:64])
+            buckets.append(bucket)
+
         pending_percent = None
         pending_refresh = ""
         current_window = ""
@@ -168,7 +198,8 @@ def parse_antigravity_usage(output: str) -> UsageSnapshot | None:
 
         remaining_match = REMAINING_RE.match(line)
         if remaining_match:
-            pending_percent = _clamp_percent(float(remaining_match.group("percent")))
+            if pending_percent is None:
+                pending_percent = _clamp_percent(float(remaining_match.group("percent")))
             pending_refresh = (remaining_match.group("refresh") or "").strip()
             if pending_refresh:
                 flush_bucket()
@@ -192,17 +223,38 @@ def parse_antigravity_usage(output: str) -> UsageSnapshot | None:
     five_hour = next((bucket for bucket in buckets if bucket.label.endswith(" five-hour")), None)
     if weekly is None:
         return None
+
+    gemini_bucket: UsageBucket | None = None
+    claude_bucket: UsageBucket | None = None
+
+    for bucket in buckets:
+        if bucket.label.endswith(" five-hour"):
+            group_part = bucket.label[:-10].strip()
+            if gemini_bucket is None and _GEMINI_KEYWORDS.search(group_part):
+                gemini_bucket = bucket
+            if claude_bucket is None and _CLAUDE_KEYWORDS.search(group_part):
+                claude_bucket = bucket
+
     return UsageSnapshot(
-        remaining_percent=weekly.remaining_percent,
+        remaining_percent=int(weekly.remaining_percent),
         reset_date="",
         reset_available=0,
         provider=UsageProvider.ANTIGRAVITY,
         model_label=model_label,
-        weekly_remaining_percent=weekly.remaining_percent,
+        weekly_remaining_percent=int(weekly.remaining_percent),
         weekly_refresh_text=weekly.refresh_text,
-        five_hour_remaining_percent=five_hour.remaining_percent if five_hour else None,
+        five_hour_remaining_percent=int(five_hour.remaining_percent) if five_hour else None,
         five_hour_refresh_text=five_hour.refresh_text if five_hour else "",
         buckets=tuple(buckets[:8]),
+        reset_text="",
+        gemini_five_hour_remaining_percent=(
+            gemini_bucket.remaining_percent if gemini_bucket else None
+        ),
+        gemini_five_hour_refresh_text=gemini_bucket.refresh_text if gemini_bucket else "",
+        claude_five_hour_remaining_percent=(
+            claude_bucket.remaining_percent if claude_bucket else None
+        ),
+        claude_five_hour_refresh_text=claude_bucket.refresh_text if claude_bucket else "",
     )
 
 
@@ -341,7 +393,7 @@ class AntigravityUsage:
                     continue
                 if chunk is None:
                     break
-                output += chunk
+                output = bounded_append(output, chunk)
                 plain = _strip_terminal_control(output)
                 if not trust_sent and "Do you trust the contents of this project?" in plain:
                     process.write("\r")

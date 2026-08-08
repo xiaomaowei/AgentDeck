@@ -6,18 +6,22 @@ import re
 from typing import Any
 
 REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # 1. PowerShell $env:*KEY / *TOKEN / *SECRET / *PASSWORD / *PASSWD / *APIKEY / *API_KEY assignment
+    # 1. PowerShell $env:*KEY / *TOKEN / *SECRET / *PASSWORD / *PASSWD /
+    #    *APIKEY / *API_KEY assignment
     (
         re.compile(
-            r'(\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY)[\w]*\s*=\s*)(?:"[^"]*"|\'[^\']*\'|[^\s;&|]+)',
+            r"(\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY)[\w]*\s*=\s*)"
+            r'(?:"[^"]*"|\'[^\']*\'|[^\s;&|]+)',
             re.IGNORECASE,
         ),
         r"\1<redacted>",
     ),
-    # 2. CLI options: --token, --api-key, --api_key, --apikey, --password, --passwd, --secret, --authorization
+    # 2. CLI options: --token, --api-key, --api_key, --apikey, --password,
+    #    --passwd, --secret, --authorization
     (
         re.compile(
-            r'(--(?:token|api-key|api_key|apikey|password|passwd|secret|authorization))\s*(=|\s+)\s*(?:"[^"]*"|\'[^\']*\'|[^\s;&|]+)',
+            r"(--(?:token|api-key|api_key|apikey|password|passwd|secret|authorization))"
+            r'\s*(=|\s+)\s*(?:"[^"]*"|\'[^\']*\'|[^\s;&|]+)',
             re.IGNORECASE,
         ),
         r"\1\2<redacted>",
@@ -31,12 +35,14 @@ REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         r"\1<redacted>",
     ),
-    # 4. Common Key-Value / Header assignments: password=val, api_key: "val", token=val, authorization: val
+    # 4. Common Key-Value / Header assignments: password=val, api_key: "val",
+    #    token=val, authorization: val
     #    Negative lookahead (?!Bearer\b) prevents double-redacting "Authorization: Bearer <token>"
     #    which is already handled by pattern 3 above.
     (
         re.compile(
-            r'\b((?:password|passwd|api_key|api-key|apikey|token|secret|authorization))\b(\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|(?!Bearer\b)[^\s;&|"\']+)',
+            r"\b((?:password|passwd|api_key|api-key|apikey|token|secret|authorization))\b"
+            r'(\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|(?!Bearer\b)[^\s;&|"\']+)',
             re.IGNORECASE,
         ),
         r"\1\2<redacted>",

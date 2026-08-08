@@ -287,5 +287,104 @@ public final class DashboardStateTest {
                 "}", status, requiresAction);
         return DashboardState.fromJson(json).current;
     }
+
+    @Test
+    public void parsesModelsArrayFromJson() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_models\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"working\",\n" +
+                "      \"models\": [\"Sol High\", \"Gemini 3.6 Flash\", \"Claude Sonnet 4.6\"]\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.models);
+        assertEquals(3, state.current.models.size());
+        assertEquals("Sol High", state.current.models.get(0));
+        assertEquals("Gemini 3.6 Flash", state.current.models.get(1));
+        assertEquals("Claude Sonnet 4.6", state.current.models.get(2));
+    }
+
+    @Test
+    public void modelsIsNullWhenAbsent() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_no_models\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"idle\"\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNull(state.current.models);
+    }
+
+    @Test
+    public void parsesAntigravityGeminiClaudePerProviderFields() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_ag_perp\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"idle\",\n" +
+                "      \"antigravity_usage\": {\n" +
+                "        \"weekly_remaining_percent\": 96,\n" +
+                "        \"weekly_refresh_text\": \"Refreshes in 141h 33m\",\n" +
+                "        \"gemini_five_hour_remaining_percent\": 63.56,\n" +
+                "        \"gemini_five_hour_refresh_text\": \"Refreshes in 4h 30m\",\n" +
+                "        \"claude_five_hour_remaining_percent\": 78.1,\n" +
+                "        \"claude_five_hour_refresh_text\": \"Refreshes in 1h 32m\"\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current);
+        assertNotNull(state.current.antigravityUsage);
+        DashboardState.AntigravityUsage au = state.current.antigravityUsage;
+        assertEquals(Double.valueOf(63.56), au.geminiRemainingPercent);
+        assertEquals("Refreshes in 4h 30m", au.geminiRefreshText);
+        assertEquals(Double.valueOf(78.1), au.claudeRemainingPercent);
+        assertEquals("Refreshes in 1h 32m", au.claudeRefreshText);
+        assertEquals(Integer.valueOf(96), au.weeklyRemainingPercent);
+    }
+
+    @Test
+    public void antigravityGeminiClaudeFieldsNullWhenAbsent() throws JSONException {
+        String json = "{\n" +
+                "  \"current\": {\n" +
+                "    \"id\": \"evt_ag_no_perp\",\n" +
+                "    \"payload\": {\n" +
+                "      \"agent\": \"codex\",\n" +
+                "      \"project\": \"AgentDesk\",\n" +
+                "      \"status\": \"idle\",\n" +
+                "      \"antigravity_usage\": {\n" +
+                "        \"weekly_remaining_percent\": 80,\n" +
+                "        \"weekly_refresh_text\": \"Refreshes in 2d\",\n" +
+                "        \"five_hour_remaining_percent\": 50,\n" +
+                "        \"five_hour_refresh_text\": \"Refreshes in 2h\"\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "}";
+
+        DashboardState state = DashboardState.fromJson(json);
+        assertNotNull(state.current.antigravityUsage);
+        DashboardState.AntigravityUsage au = state.current.antigravityUsage;
+        assertNull(au.geminiRemainingPercent);
+        assertNull(au.claudeRemainingPercent);
+    }
 }
 

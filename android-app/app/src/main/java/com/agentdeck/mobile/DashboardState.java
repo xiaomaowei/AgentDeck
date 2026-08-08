@@ -63,13 +63,31 @@ public final class DashboardState {
         public final String weeklyRefreshText;
         public final Integer fiveHourRemainingPercent;
         public final String fiveHourRefreshText;
+        /** Gemini 5-hour remaining percent as a JSON number (may have decimals). */
+        public final Double geminiRemainingPercent;
+        public final String geminiRefreshText;
+        /** Claude 5-hour remaining percent as a JSON number (may have decimals). */
+        public final Double claudeRemainingPercent;
+        public final String claudeRefreshText;
 
         public AntigravityUsage(Integer weeklyRemainingPercent, String weeklyRefreshText,
                                 Integer fiveHourRemainingPercent, String fiveHourRefreshText) {
+            this(weeklyRemainingPercent, weeklyRefreshText, fiveHourRemainingPercent, fiveHourRefreshText,
+                    null, null, null, null);
+        }
+
+        public AntigravityUsage(Integer weeklyRemainingPercent, String weeklyRefreshText,
+                                Integer fiveHourRemainingPercent, String fiveHourRefreshText,
+                                Double geminiRemainingPercent, String geminiRefreshText,
+                                Double claudeRemainingPercent, String claudeRefreshText) {
             this.weeklyRemainingPercent = weeklyRemainingPercent;
             this.weeklyRefreshText = weeklyRefreshText;
             this.fiveHourRemainingPercent = fiveHourRemainingPercent;
             this.fiveHourRefreshText = fiveHourRefreshText;
+            this.geminiRemainingPercent = geminiRemainingPercent;
+            this.geminiRefreshText = geminiRefreshText;
+            this.claudeRemainingPercent = claudeRemainingPercent;
+            this.claudeRefreshText = claudeRefreshText;
         }
 
         public static AntigravityUsage fromJson(JSONObject obj) {
@@ -80,7 +98,26 @@ public final class DashboardState {
             Integer fiveHour = obj.has("five_hour_remaining_percent") && !obj.isNull("five_hour_remaining_percent")
                     ? obj.optInt("five_hour_remaining_percent") : null;
             String fiveHourRefresh = obj.optString("five_hour_refresh_text", "");
-            return new AntigravityUsage(weekly, weeklyRefresh, fiveHour, fiveHourRefresh);
+            Double geminiPct = readPercent(obj, "gemini_five_hour_remaining_percent");
+            String geminiRefresh = obj.optString("gemini_five_hour_refresh_text", "");
+            Double claudePct = readPercent(obj, "claude_five_hour_remaining_percent");
+            String claudeRefresh = obj.optString("claude_five_hour_refresh_text", "");
+            return new AntigravityUsage(weekly, weeklyRefresh, fiveHour, fiveHourRefresh,
+                    geminiPct, geminiRefresh, claudePct, claudeRefresh);
+        }
+
+        private static Double readPercent(JSONObject obj, String key) {
+            if (!obj.has(key) || obj.isNull(key)) return null;
+            Object raw = obj.opt(key);
+            if (raw instanceof Number) return ((Number) raw).doubleValue();
+            if (raw instanceof String) {
+                try {
+                    return Double.parseDouble((String) raw);
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+            return null;
         }
     }
 
@@ -142,6 +179,17 @@ public final class DashboardState {
                 }
             }
         }
+        List<String> models = null;
+        if (payload.has("models") && !payload.isNull("models")) {
+            JSONArray modelArray = payload.optJSONArray("models");
+            if (modelArray != null && modelArray.length() > 0) {
+                models = new ArrayList<>();
+                for (int i = 0; i < modelArray.length(); i++) {
+                    String m = modelArray.optString(i, null);
+                    if (m != null && !m.isEmpty()) models.add(m);
+                }
+            }
+        }
         CodexUsage codexUsage = CodexUsage.fromJson(payload.optJSONObject("codex_usage"));
         AntigravityUsage antigravityUsage = AntigravityUsage.fromJson(payload.optJSONObject("antigravity_usage"));
         return new AgentState(
@@ -162,7 +210,8 @@ public final class DashboardState {
                 currentStep,
                 codexUsage,
                 antigravityUsage,
-                recentEvents
+                recentEvents,
+                models
         );
     }
 
@@ -185,6 +234,8 @@ public final class DashboardState {
         public final CodexUsage codexUsage;
         public final AntigravityUsage antigravityUsage;
         public final List<RecentEvent> recentEvents;
+        /** Ordered, de-duped list of model labels used in this session (may be null/empty). */
+        public final List<String> models;
 
         AgentState(
                 String eventId,
@@ -202,7 +253,7 @@ public final class DashboardState {
                 Integer usageRemaining
         ) {
             this(eventId, timestamp, agent, project, conversation, status, message, elapsed,
-                    requiresAction, actions, targetId, conversationTokens, usageRemaining, null, null, null, null, null);
+                    requiresAction, actions, targetId, conversationTokens, usageRemaining, null, null, null, null, null, null);
         }
 
         AgentState(
@@ -223,7 +274,7 @@ public final class DashboardState {
                 Integer currentStep
         ) {
             this(eventId, timestamp, agent, project, conversation, status, message, elapsed,
-                    requiresAction, actions, targetId, conversationTokens, usageRemaining, steps, currentStep, null, null, null);
+                    requiresAction, actions, targetId, conversationTokens, usageRemaining, steps, currentStep, null, null, null, null);
         }
 
         AgentState(
@@ -246,7 +297,7 @@ public final class DashboardState {
                 AntigravityUsage antigravityUsage
         ) {
             this(eventId, timestamp, agent, project, conversation, status, message, elapsed,
-                    requiresAction, actions, targetId, conversationTokens, usageRemaining, steps, currentStep, codexUsage, antigravityUsage, null);
+                    requiresAction, actions, targetId, conversationTokens, usageRemaining, steps, currentStep, codexUsage, antigravityUsage, null, null);
         }
 
         AgentState(
@@ -268,6 +319,31 @@ public final class DashboardState {
                 CodexUsage codexUsage,
                 AntigravityUsage antigravityUsage,
                 List<RecentEvent> recentEvents
+        ) {
+            this(eventId, timestamp, agent, project, conversation, status, message, elapsed,
+                    requiresAction, actions, targetId, conversationTokens, usageRemaining, steps, currentStep, codexUsage, antigravityUsage, recentEvents, null);
+        }
+
+        AgentState(
+                String eventId,
+                String timestamp,
+                String agent,
+                String project,
+                String conversation,
+                String status,
+                String message,
+                int elapsed,
+                boolean requiresAction,
+                List<String> actions,
+                String targetId,
+                Integer conversationTokens,
+                Integer usageRemaining,
+                List<String> steps,
+                Integer currentStep,
+                CodexUsage codexUsage,
+                AntigravityUsage antigravityUsage,
+                List<RecentEvent> recentEvents,
+                List<String> models
         ) {
             this.eventId = eventId;
             this.timestamp = timestamp;
@@ -291,6 +367,7 @@ public final class DashboardState {
             } else {
                 this.recentEvents = Collections.singletonList(new RecentEvent("status", message != null ? message : "", null));
             }
+            this.models = (models != null && !models.isEmpty()) ? Collections.unmodifiableList(models) : null;
         }
 
         public String statusLabel() {

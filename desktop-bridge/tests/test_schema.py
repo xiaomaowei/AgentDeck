@@ -41,10 +41,11 @@ def test_provider_usage_state_fields_match_schema() -> None:
                 "usage_buckets": [
                     {
                         "label": "GEMINI MODELS weekly",
-                        "remaining_percent": 96,
+                        "remaining_percent": 96.25,
                         "refresh_text": "Refreshes in 141h 33m",
                     }
                 ],
+                "models": ["Sol High", "Claude Sonnet 4.6"],
             },
         }
     )
@@ -80,6 +81,10 @@ def test_dual_provider_usage_payload_matches_schema() -> None:
                     "weekly_refresh_text": "Refreshes in 141h 33m",
                     "five_hour_remaining_percent": 78,
                     "five_hour_refresh_text": "Refreshes in 4m",
+                    "gemini_five_hour_remaining_percent": 63.56,
+                    "gemini_five_hour_refresh_text": "Refreshes in 4h 30m",
+                    "claude_five_hour_remaining_percent": 78.19,
+                    "claude_five_hour_refresh_text": "Refreshes in 1h 32m",
                 },
             },
         }

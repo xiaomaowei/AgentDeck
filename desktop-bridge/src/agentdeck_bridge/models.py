@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -71,12 +72,118 @@ class CodexUsageData:
         }
 
 
+# ─── Model slug normalization ────────────────────────────────────────────────
+# Maps model slug patterns to display names.
+_MODEL_SLUG_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"gemini-3[.-]6-flash", re.IGNORECASE), "Gemini 3.6 Flash"),
+    (re.compile(r"gemini-3[.-]6-pro", re.IGNORECASE), "Gemini 3.6 Pro"),
+    (re.compile(r"gemini-3[.-]6", re.IGNORECASE), "Gemini 3.6"),
+    (re.compile(r"gemini-2[.-]5-flash", re.IGNORECASE), "Gemini 2.5 Flash"),
+    (re.compile(r"gemini-2[.-]5-pro", re.IGNORECASE), "Gemini 2.5 Pro"),
+    (re.compile(r"gemini", re.IGNORECASE), "Gemini"),
+    (re.compile(r"claude-sonnet-4-6", re.IGNORECASE), "Claude Sonnet 4.6"),
+    (re.compile(r"claude-sonnet-4-5", re.IGNORECASE), "Claude Sonnet 4.5"),
+    (re.compile(r"claude-opus-4", re.IGNORECASE), "Claude Opus 4"),
+    (re.compile(r"claude-sonnet", re.IGNORECASE), "Claude Sonnet"),
+    (re.compile(r"claude-haiku", re.IGNORECASE), "Claude Haiku"),
+    (re.compile(r"claude-opus", re.IGNORECASE), "Claude Opus"),
+    (re.compile(r"claude", re.IGNORECASE), "Claude"),
+    # Codex models – effort suffix added separately
+    (re.compile(r"gpt-5[.-]6-sol", re.IGNORECASE), "Sol"),
+    (re.compile(r"gpt-5[.-]6-luna", re.IGNORECASE), "Luna"),
+    (re.compile(r"gpt-5[.-]6-terra", re.IGNORECASE), "Terra"),
+    (re.compile(r"gpt-5[.-]\d", re.IGNORECASE), "GPT-5"),
+    (re.compile(r"gpt-4[.-]o", re.IGNORECASE), "GPT-4o"),
+    (re.compile(r"o3", re.IGNORECASE), "o3"),
+    (re.compile(r"o4", re.IGNORECASE), "o4"),
+]
+
+# Effort levels that modify the display name for the named Codex models.
+_EFFORT_DISPLAY: dict[str, str] = {
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low",
+}
+
+
+def normalize_model_slug(slug: str, effort: str | None = None) -> str:
+    """Return a human-readable model label from a raw model slug.
+
+    Args:
+        slug: The raw model identifier string (e.g. "gpt-5.6-sol", "claude-sonnet-4-6").
+        effort: Optional effort level string ("high", "medium", "low").
+
+    Returns:
+        A short, human-readable display name (e.g. "Sol High", "Claude Sonnet 4.6").
+        Falls back to title-cased slug if no pattern matches.
+    """
+    if not isinstance(slug, str) or not slug.strip():
+        return ""
+    slug = slug.strip()
+    for pattern, display in _MODEL_SLUG_PATTERNS:
+        if pattern.search(slug):
+            effort_str = effort.lower().strip() if isinstance(effort, str) else ""
+            if display in {"Sol", "Luna", "Terra"} and effort_str:
+                suffix = _EFFORT_DISPLAY.get(effort_str)
+                if suffix:
+                    return f"{display} {suffix}"[:32]
+            return display[:32]
+    # Fallback: clean up the slug
+    fallback = slug.replace("-", " ").replace("_", " ").title()
+    return fallback[:32]
+
+
+# ─── Regex for extracting model from agy --model <slug> ─────────────────────
+_AGY_HERE_STRING_RE = re.compile(r"@(['\"])\r?\n.*?\r?\n\1@", re.DOTALL)
+_AGY_MODEL_RE = re.compile(
+    r"""\bagy(?:\.exe)?\b.*?(?P<flag>--model)(?:\s*=\s*|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"'`]+))""",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _inside_shell_quote(text: str, position: int) -> bool:
+    quote: str | None = None
+    escaped = False
+    for char in text[:position]:
+        if escaped:
+            escaped = False
+        elif char == "`":
+            escaped = True
+        elif quote is not None:
+            if char == quote:
+                quote = None
+        elif char in {"'", '"'}:
+            quote = char
+    return quote is not None
+
+
+def extract_agy_model(command: str | None) -> str | None:
+    """Extract the model slug from an `agy --model <slug>` command string."""
+    if not isinstance(command, str):
+        return None
+    command = _AGY_HERE_STRING_RE.sub("\n", command)
+    last_model: str | None = None
+    for match in _AGY_MODEL_RE.finditer(command):
+        if _inside_shell_quote(command, match.start()) or _inside_shell_quote(
+            command, match.start("flag")
+        ):
+            continue
+        candidate = next((group for group in match.groups()[1:] if group is not None), "").strip()
+        if candidate:
+            last_model = candidate
+    return last_model
+
+
 @dataclass(frozen=True, slots=True)
 class AntigravityUsageData:
     weekly_remaining_percent: int
     weekly_refresh_text: str = ""
     five_hour_remaining_percent: int | None = None
     five_hour_refresh_text: str = ""
+    gemini_five_hour_remaining_percent: float | None = None
+    gemini_five_hour_refresh_text: str = ""
+    claude_five_hour_remaining_percent: float | None = None
+    claude_five_hour_refresh_text: str = ""
 
     def payload(self) -> dict[str, Any]:
         res: dict[str, Any] = {
@@ -87,6 +194,14 @@ class AntigravityUsageData:
             res["five_hour_remaining_percent"] = self.five_hour_remaining_percent
         if self.five_hour_refresh_text:
             res["five_hour_refresh_text"] = self.five_hour_refresh_text
+        if self.gemini_five_hour_remaining_percent is not None:
+            res["gemini_five_hour_remaining_percent"] = self.gemini_five_hour_remaining_percent
+        if self.gemini_five_hour_refresh_text:
+            res["gemini_five_hour_refresh_text"] = self.gemini_five_hour_refresh_text
+        if self.claude_five_hour_remaining_percent is not None:
+            res["claude_five_hour_remaining_percent"] = self.claude_five_hour_remaining_percent
+        if self.claude_five_hour_refresh_text:
+            res["claude_five_hour_refresh_text"] = self.claude_five_hour_refresh_text
         return res
 
 
@@ -120,6 +235,7 @@ class AgentState:
     requires_action: bool = False
     actions: tuple[DeviceAction, ...] = ()
     target_id: str | None = None
+    models: tuple[str, ...] = ()  # ordered, de-duped list of model labels used in this session
     id: str = field(default_factory=lambda: f"evt_{uuid4().hex}")
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -178,6 +294,8 @@ class AgentState:
             payload["current_step"] = self.current_step
         if self.recent_events:
             payload["recent_events"] = [e.payload() for e in self.recent_events[:6]]
+        if self.models:
+            payload["models"] = list(self.models)
         return payload
 
 

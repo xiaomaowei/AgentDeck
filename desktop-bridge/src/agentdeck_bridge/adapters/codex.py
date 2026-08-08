@@ -9,7 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import AgentState, AgentStatus, DeviceAction, RecentEvent, resolve_project
+from ..models import (
+    AgentState,
+    AgentStatus,
+    DeviceAction,
+    RecentEvent,
+    extract_agy_model,
+    normalize_model_slug,
+    resolve_project,
+)
 from ..redaction import redact_command
 from ..tokens import CodexTokenReader
 from .base import AgentAdapter, HookUpdate
@@ -19,6 +27,8 @@ MAX_CONVERSATION_NAME_LENGTH = 96
 MAX_STEP_COUNT = 10
 MAX_STEP_TITLE_LENGTH = 64
 MAX_SESSIONS_CACHE = 100
+MAX_MODEL_HISTORY = 8
+MAX_TRANSCRIPT_TAIL_BYTES = 256 * 1024
 PROMPT_SECTION_MARKER = "## My request for Codex:"
 SESSION_INDEX_PATH = Path.home() / ".codex" / "session_index.jsonl"
 
@@ -29,6 +39,8 @@ class CodexAdapter(AgentAdapter):
     def __init__(self, token_reader: CodexTokenReader | None = None) -> None:
         self.token_reader = token_reader or CodexTokenReader()
         self._session_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        # Per-session model history: {session_id: [label, ...]} (insertion-ordered, de-duped)
+        self._model_history: dict[str, list[str]] = {}
 
     def translate(self, event: dict[str, Any]) -> HookUpdate:
         event_name = str(event.get("hook_event_name", "Unknown"))
@@ -44,8 +56,13 @@ class CodexAdapter(AgentAdapter):
         recent_event = self._extract_recent_event(event_name, event, message)
         recent_events = (recent_event,) if recent_event is not None else ()
 
+        # Accumulate model labels for this session
+        self._accumulate_models(session_id, event)
+
         if event_name == "SessionEnd":
             self._clear_session(session_id)
+
+        models = tuple(self._model_history.get(session_id, []))
 
         state = AgentState(
             agent=self.name,
@@ -64,6 +81,7 @@ class CodexAdapter(AgentAdapter):
             requires_action=waiting,
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
             target_id=None,
+            models=models,
         )
         if waiting:
             state.target_id = f"approval_{state.id}"
@@ -75,6 +93,77 @@ class CodexAdapter(AgentAdapter):
 
     def _clear_session(self, session_id: str) -> None:
         self._session_cache.pop(session_id, None)
+        self._model_history.pop(session_id, None)
+
+    def _accumulate_models(self, session_id: str, event: dict[str, Any]) -> None:
+        """Extract and accumulate model label(s) from event into per-session history."""
+        labels: list[str] = []
+
+        # 1. Direct model slug from event (Codex native events)
+        event_slug = event.get("model")
+        if isinstance(event_slug, str) and event_slug.strip():
+            # Try to also get effort from event or transcript
+            effort = event.get("effort") or self._read_transcript_effort(
+                event.get("transcript_path")
+            )
+            label = normalize_model_slug(event_slug, effort)
+            if label:
+                labels.append(label)
+
+        # 2. agy --model <slug> in tool_input.command (Gemini/Claude via PreToolUse/PostToolUse)
+        if event.get("hook_event_name") in ("PreToolUse", "PostToolUse"):
+            tool_input = event.get("tool_input")
+            if isinstance(tool_input, dict):
+                command = tool_input.get("command")
+                agy_slug = extract_agy_model(command)
+                if agy_slug:
+                    label = normalize_model_slug(agy_slug)
+                    if label:
+                        labels.append(label)
+
+        # Accumulate de-duped, ordered
+        if not labels:
+            return
+        history = self._model_history.setdefault(session_id, [])
+        for label in labels:
+            if label not in history and len(history) < MAX_MODEL_HISTORY:
+                history.append(label)
+
+    @staticmethod
+    def _read_transcript_effort(transcript_path: object) -> str | None:
+        """Fail-open tail read of a transcript file to find latest effort value."""
+        if not isinstance(transcript_path, str) or not transcript_path.strip():
+            return None
+        try:
+            path = Path(transcript_path)
+            if not path.is_file():
+                return None
+            # Read a bounded tail; a partial first line is intentionally ignored.
+            with path.open("rb") as f:
+                f.seek(0, 2)  # seek to end
+                size = f.tell()
+                tail_start = max(0, size - MAX_TRANSCRIPT_TAIL_BYTES)
+                f.seek(tail_start)
+                tail = f.read().decode("utf-8", errors="replace")
+            lines = tail.splitlines()
+            if tail_start > 0 and lines:
+                lines = lines[1:]
+            for line in reversed(lines):
+                try:
+                    record = json.loads(line)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "turn_context":
+                    continue
+                payload = record.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                effort = payload.get("effort")
+                if isinstance(effort, str) and effort.strip():
+                    return effort.strip()
+        except (OSError, ValueError, UnicodeError):
+            pass
+        return None
 
     def _remember_session(
         self, session_id: str, steps: tuple[str, ...] | None, current_step: int | None
@@ -101,7 +190,9 @@ class CodexAdapter(AgentAdapter):
             else:
                 cached = self._session_cache.get(session_id)
                 cached_curr = cached.get("current_step") if cached else None
-                current_step = max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+                current_step = (
+                    max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+                )
             self._remember_session(session_id, steps, current_step)
             return steps, current_step
 
@@ -116,7 +207,9 @@ class CodexAdapter(AgentAdapter):
             else:
                 cached = self._session_cache.get(session_id)
                 cached_curr = cached.get("current_step") if cached else None
-                current_step = max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+                current_step = (
+                    max(1, min(cached_curr, len(steps))) if cached_curr is not None else 1
+                )
             self._remember_session(session_id, steps, current_step)
             return steps, current_step
 
@@ -143,7 +236,7 @@ class CodexAdapter(AgentAdapter):
 
     @staticmethod
     def _extract_nested_update_plan(
-        event: dict[str, Any]
+        event: dict[str, Any],
     ) -> tuple[tuple[str, ...] | None, int | None]:
         tool_name = str(event.get("tool_name", "")).strip().lower()
         if tool_name and tool_name != "update_plan":
@@ -199,7 +292,7 @@ class CodexAdapter(AgentAdapter):
 
     @staticmethod
     def _extract_steps_from_event(
-        event: dict[str, Any]
+        event: dict[str, Any],
     ) -> tuple[tuple[str, ...] | None, int | None]:
         raw_steps = None
         for key in ("steps", "progress_steps", "plan"):
@@ -261,9 +354,7 @@ class CodexAdapter(AgentAdapter):
         first_token = title.split()[0].lower().rstrip("():;")
         if first_token in code_keywords:
             return False
-        if any(sym in title for sym in ("=>", "};", "==", "!=", "print(", "console.log")):
-            return False
-        return True
+        return not any(sym in title for sym in ("=>", "};", "==", "!=", "print(", "console.log"))
 
     @staticmethod
     def _extract_steps_from_prompt(prompt: object) -> tuple[str, ...] | None:
@@ -272,17 +363,44 @@ class CodexAdapter(AgentAdapter):
 
         marker_index = prompt.casefold().find(PROMPT_SECTION_MARKER.casefold())
         content = (
-            prompt[marker_index + len(PROMPT_SECTION_MARKER) :]
-            if marker_index >= 0
-            else prompt
+            prompt[marker_index + len(PROMPT_SECTION_MARKER) :] if marker_index >= 0 else prompt
         )
 
         code_keywords = {
-            "import", "from", "def", "class", "return", "const", "let", "var",
-            "function", "public", "private", "protected", "package", "#include",
-            "using", "git", "cd", "npm", "pip", "python", "node", "curl", "wget",
-            "sudo", "chmod", "echo", "cat", "if", "else", "for", "while", "switch",
-            "try", "catch"
+            "import",
+            "from",
+            "def",
+            "class",
+            "return",
+            "const",
+            "let",
+            "var",
+            "function",
+            "public",
+            "private",
+            "protected",
+            "package",
+            "#include",
+            "using",
+            "git",
+            "cd",
+            "npm",
+            "pip",
+            "python",
+            "node",
+            "curl",
+            "wget",
+            "sudo",
+            "chmod",
+            "echo",
+            "cat",
+            "if",
+            "else",
+            "for",
+            "while",
+            "switch",
+            "try",
+            "catch",
         }
 
         lines = content.splitlines()
@@ -507,9 +625,7 @@ class CodexAdapter(AgentAdapter):
             if tool_summary == "指令":
                 kind = "command"
                 tool_input = event.get("tool_input")
-                raw_command = (
-                    tool_input.get("command") if isinstance(tool_input, dict) else None
-                )
+                raw_command = tool_input.get("command") if isinstance(tool_input, dict) else None
                 preview = redact_command(raw_command)
                 if preview:
                     if event_name == "PreToolUse":

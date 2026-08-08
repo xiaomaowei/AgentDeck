@@ -1,5 +1,7 @@
 package com.agentdeck.mobile;
 
+import java.util.Arrays;
+
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -26,6 +28,15 @@ public final class LayoutPolicyHelperTest {
     }
 
     @Test
+    public void testAgentStatusLabelFormatting() {
+        assertEquals("目前 Agent 狀態", LayoutPolicyHelper.formatAgentStatusLabel(null));
+        assertEquals("目前 Agent 狀態", LayoutPolicyHelper.formatAgentStatusLabel(Arrays.asList("", "  ", null)));
+        assertEquals("目前 Agent 狀態\nSol High、Claude Sonnet 4.6",
+                LayoutPolicyHelper.formatAgentStatusLabel(
+                        Arrays.asList("Sol High", "", "Claude Sonnet 4.6")));
+    }
+
+    @Test
     public void testCodexHeaderFormatting() {
         assertEquals("--", LayoutPolicyHelper.formatCodexHeader(null, false));
         assertEquals("--", LayoutPolicyHelper.formatCodexHeader(null, true));
@@ -36,21 +47,113 @@ public final class LayoutPolicyHelperTest {
     }
 
     @Test
-    public void testAntigravityHeaderFormatting() {
+    public void testFormatRefreshText_refreshesInPattern() {
+        assertEquals("Re:1h32m", LayoutPolicyHelper.formatRefreshText("Refreshes in 1h 32m"));
+        assertEquals("Re:4m", LayoutPolicyHelper.formatRefreshText("Refreshes in 4m"));
+        assertEquals("Re:141h33m", LayoutPolicyHelper.formatRefreshText("Refreshes in 141h 33m"));
+        assertEquals("Re:4h30m", LayoutPolicyHelper.formatRefreshText("Refreshes in 4h 30m"));
+    }
+
+    @Test
+    public void testFormatRefreshText_quotaAvailable() {
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText("Quota available"));
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText("quota available"));
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText("unexpected refresh state"));
+    }
+
+    @Test
+    public void testFormatRefreshText_nullOrBlank() {
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText(null));
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText(""));
+        assertEquals("Re:--", LayoutPolicyHelper.formatRefreshText("   "));
+    }
+
+    @Test
+    public void testAntigravityHeaderFormattingNullReturnsPlaceholder() {
         assertEquals("--", LayoutPolicyHelper.formatAntigravityHeader(null, false));
         assertEquals("--", LayoutPolicyHelper.formatAntigravityHeader(null, true));
+    }
 
-        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(90, "Refreshes in 5d", 100, "Refreshes in 4m");
+    @Test
+    public void testAntigravityHeaderBothProviders() {
+        // Both Gemini and Claude present with decimal percents and refresh info
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                96, "Refreshes in 141h 33m",
+                null, null,
+                63.56, "Refreshes in 4h 30m",
+                78.1, "Refreshes in 1h 32m"
+        );
+        // Exact format: "Ge 63.56%/5H - Re:4h30m 。 Cl 78.1%/5H - Re:1h32m"
+        assertEquals("Ge 63.56%/5H - Re:4h30m 。 Cl 78.1%/5H - Re:1h32m",
+                LayoutPolicyHelper.formatAntigravityHeader(au, false));
+        // Compact mode: same (compact flag ignored for Ge/Cl split)
+        assertEquals("Ge 63.56%/5H - Re:4h30m 。 Cl 78.1%/5H - Re:1h32m",
+                LayoutPolicyHelper.formatAntigravityHeader(au, true));
+    }
 
-        // Landscape mode: omit provider name, include refresh info
-        assertEquals("5H 100% · 週 90% (Refreshes in 4m)", LayoutPolicyHelper.formatAntigravityHeader(au, false));
+    @Test
+    public void testAntigravityHeaderGeminiZeroPercent() {
+        // Ge 0%/5H is still shown
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                96, "Refreshes in 141h 33m",
+                null, null,
+                0.0, "Refreshes in 1h 32m",
+                63.56, "Refreshes in 4h 30m"
+        );
+        String result = LayoutPolicyHelper.formatAntigravityHeader(au, false);
+        assertEquals("Ge 0%/5H - Re:1h32m 。 Cl 63.56%/5H - Re:4h30m", result);
+    }
 
-        // Portrait mode: omit provider name, omit refresh text to fit on one line safely
-        assertEquals("5H 100% · 週 90%", LayoutPolicyHelper.formatAntigravityHeader(au, true));
+    @Test
+    public void testAntigravityHeaderGeminiOnly() {
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                96, "Refreshes in 141h 33m",
+                null, null,
+                78.1, "Refreshes in 4m",
+                null, null
+        );
+        assertEquals("Ge 78.1%/5H - Re:4m", LayoutPolicyHelper.formatAntigravityHeader(au, false));
+    }
 
-        // Test with only weekly remaining (fiveHour is null)
-        DashboardState.AntigravityUsage auWeeklyOnly = new DashboardState.AntigravityUsage(75, "Refreshes in 2d", null, null);
-        assertEquals("週 75% (Refreshes in 2d)", LayoutPolicyHelper.formatAntigravityHeader(auWeeklyOnly, false));
-        assertEquals("週 75%", LayoutPolicyHelper.formatAntigravityHeader(auWeeklyOnly, true));
+    @Test
+    public void testAntigravityHeaderClaudeOnly() {
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                96, "Refreshes in 141h 33m",
+                null, null,
+                null, null,
+                63.56, "Quota available"
+        );
+        assertEquals("Cl 63.56%/5H - Re:--", LayoutPolicyHelper.formatAntigravityHeader(au, false));
+    }
+
+    @Test
+    public void testAntigravityHeaderFallbackToFiveHourWhenNoPerProvider() {
+        // No Gemini or Claude per-provider data: fall back to generic five-hour bucket
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                90, "Refreshes in 5d", 100, "Refreshes in 4m");
+        assertEquals("100%/5H - Re:4m", LayoutPolicyHelper.formatAntigravityHeader(au, false));
+        assertEquals("100%/5H - Re:4m", LayoutPolicyHelper.formatAntigravityHeader(au, true));
+    }
+
+    @Test
+    public void testAntigravityHeaderFallbackNoFiveHour() {
+        // No Gemini/Claude, no five-hour either: return "--"
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                75, "Refreshes in 2d", null, null);
+        assertEquals("--", LayoutPolicyHelper.formatAntigravityHeader(au, false));
+        assertEquals("--", LayoutPolicyHelper.formatAntigravityHeader(au, true));
+    }
+
+    @Test
+    public void testAntigravityHeaderNoRefreshText() {
+        // Blank refresh text uses the explicit placeholder.
+        DashboardState.AntigravityUsage au = new DashboardState.AntigravityUsage(
+                96, "",
+                null, null,
+                63.56, "",
+                78.1, null
+        );
+        assertEquals("Ge 63.56%/5H - Re:-- 。 Cl 78.1%/5H - Re:--",
+                LayoutPolicyHelper.formatAntigravityHeader(au, false));
     }
 }

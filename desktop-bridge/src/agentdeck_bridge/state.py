@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 
-from .models import AgentState, AgentStatus, DeviceAction
+from .models import AgentState, AgentStatus, DeviceAction, RecentEvent
 
 
 def _is_attachment_placeholder(name: str) -> bool:
@@ -42,6 +42,14 @@ class StateStore:
                 if not deduped_events or ev != deduped_events[-1]:
                     deduped_events.append(ev)
             state.recent_events = tuple(deduped_events[-6:])
+
+            # Merge model history: preserve previous accumulated models, add new ones
+            if previous is not None and previous.models:
+                merged_models: list[str] = list(previous.models)
+                for m in state.models:
+                    if m not in merged_models:
+                        merged_models.append(m)
+                state.models = tuple(merged_models[:8])
 
             self._states[state.key] = state
             self._states.move_to_end(state.key)
