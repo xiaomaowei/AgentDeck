@@ -166,3 +166,16 @@ async def test_store_upsert_merges_recent_events_deduplicates_adjacent_and_limit
     res3 = await store.upsert(s3)
     # Candidates: e1, e2, e3, e4, e5, e6, e7, e8 (total 8) -> last 6: (e3, e4, e5, e6, e7, e8)
     assert res3.recent_events == (e3, e4, e5, e6, e7, e8)
+
+
+async def test_store_upsert_merges_model_history_and_limits_max_8() -> None:
+    store = StateStore()
+    first = make_state("codex", "session-models", "C:/work/alpha")
+    first.models = tuple(f"Model {index}" for index in range(7))
+    await store.upsert(first)
+
+    second = make_state("codex", "session-models", "C:/work/alpha")
+    second.models = ("Model 7", "Model 8")
+    result = await store.upsert(second)
+
+    assert result.models == tuple(f"Model {index}" for index in range(8))

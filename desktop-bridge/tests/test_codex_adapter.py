@@ -1,6 +1,11 @@
+from pathlib import Path
+
+import pytest
+
 import agentdeck_bridge.adapters.codex as codex_module
 from agentdeck_bridge.adapters.codex import CodexAdapter
 from agentdeck_bridge.models import AgentStatus, DeviceAction
+from agentdeck_bridge.state import StateStore
 
 
 def test_permission_request_becomes_provider_neutral_waiting_state() -> None:
@@ -163,7 +168,10 @@ def test_tool_events_description_only_command_does_not_leak_details() -> None:
         "cwd": "C:/work/AgentDeck",
         "tool_name": "powershell_command",
         "tool_input": {
-            "description": "powershell.exe -ExecutionPolicy Bypass -File C:/Scripts/deploy.ps1 -Target S23; adb shell am start -n com.agentdeck.mobile/.MainActivity"
+            "description": (
+                "powershell.exe -ExecutionPolicy Bypass -File C:/Scripts/deploy.ps1 "
+                "-Target S23; adb shell am start -n com.agentdeck.mobile/.MainActivity"
+            )
         },
     }
 
@@ -187,7 +195,10 @@ def test_permission_request_description_only_command_hides_cmd() -> None:
             "cwd": "C:/work/AgentDeck",
             "tool_name": "shell_command",
             "tool_input": {
-                "description": "adb -s 12345 shell pm grant com.agentdeck.mobile android.permission.WRITE_SECURE_SETTINGS"
+                "description": (
+                    "adb -s 12345 shell pm grant com.agentdeck.mobile "
+                    "android.permission.WRITE_SECURE_SETTINGS"
+                )
             },
         }
     )
@@ -244,9 +255,7 @@ def test_translate_extracts_steps_and_current_step_2_4_arbitrary() -> None:
     assert u4.state.current_step == 3
 
     # Arbitrary (5 steps)
-    u5 = adapter.translate(
-        {**common, "steps": ["A", "B", "C", "D", "E"], "current_step": 5}
-    )
+    u5 = adapter.translate({**common, "steps": ["A", "B", "C", "D", "E"], "current_step": 5})
     assert u5.state.steps == ("A", "B", "C", "D", "E")
     assert u5.state.current_step == 5
 
@@ -418,14 +427,7 @@ def test_user_prompt_submit_parses_numbered_and_checkbox_lists() -> None:
             "hook_event_name": "UserPromptSubmit",
             "session_id": "session-code",
             "cwd": "C:/work/AgentDeck",
-            "prompt": (
-                "1. 步驟一\n"
-                "```python\n"
-                "1. import os\n"
-                "2. import sys\n"
-                "```\n"
-                "2. 步驟二"
-            ),
+            "prompt": ("1. 步驟一\n```python\n1. import os\n2. import sys\n```\n2. 步驟二"),
         }
     )
     assert u_code.state.steps == ("步驟一", "步驟二")
@@ -553,13 +555,8 @@ def test_command_event_label_shows_command_preview_in_recent_event() -> None:
     assert ev.label.count("C:/secret") <= 1
 
 
-import pytest
-from agentdeck_bridge.state import StateStore
-
-
 @pytest.mark.asyncio
 async def test_state_store_upsert_merges_and_retains_max_6_recent_events() -> None:
-    from pathlib import Path
     repo_root = str(Path(__file__).parents[2])
     adapter = CodexAdapter()
     store = StateStore()
@@ -592,7 +589,6 @@ async def test_state_store_upsert_merges_and_retains_max_6_recent_events() -> No
 
 @pytest.mark.asyncio
 async def test_state_store_upsert_deduplicates_consecutive_identical_events() -> None:
-    from pathlib import Path
     repo_root = str(Path(__file__).parents[2])
     adapter = CodexAdapter()
     store = StateStore()
@@ -694,7 +690,8 @@ def test_update_plan_nested_3_steps_current_step_and_overwriting() -> None:
     assert u_prompt.state.steps == ("初始步驟一", "初始步驟二")
     assert u_prompt.state.current_step == 1
 
-    # 2. PreToolUse tool_name=update_plan with 3 steps (step 1 completed, step 2 in_progress, step 3 pending)
+    # 2. PreToolUse tool_name=update_plan with 3 steps
+    # (step 1 completed, step 2 in_progress, step 3 pending)
     u_plan = adapter.translate(
         {
             "hook_event_name": "PreToolUse",
@@ -711,7 +708,8 @@ def test_update_plan_nested_3_steps_current_step_and_overwriting() -> None:
         }
     )
 
-    # Must overwrite prompt 2 steps with 3 formal steps, and set current_step to 2 (first in_progress)
+    # Must overwrite prompt 2 steps with 3 formal steps,
+    # and set current_step to 2 (first in_progress)
     assert u_plan.state.steps == ("正式步驟 1", "正式步驟 2", "正式步驟 3")
     assert u_plan.state.current_step == 2
 

@@ -74,7 +74,7 @@
             "required": ["label", "remaining_percent"],
             "properties": {
               "label": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+             "remaining_percent": { "type": "number", "minimum": 0, "maximum": 100 },
               "refresh_text": { "type": "string", "maxLength": 64 }
             },
             "additionalProperties": false
@@ -96,7 +96,11 @@
             "weekly_remaining_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
             "weekly_refresh_text": { "type": "string", "maxLength": 64 },
             "five_hour_remaining_percent": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
-            "five_hour_refresh_text": { "type": "string", "maxLength": 64 }
+            "five_hour_refresh_text": { "type": "string", "maxLength": 64 },
+            "gemini_five_hour_remaining_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "gemini_five_hour_refresh_text": { "type": "string", "maxLength": 64 },
+            "claude_five_hour_remaining_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "claude_five_hour_refresh_text": { "type": "string", "maxLength": 64 }
           },
           "additionalProperties": false
         },
@@ -120,6 +124,12 @@
             },
             "additionalProperties": false
           }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Ordered, de-duped list of model labels used in this session (e.g. [\"Sol High\", \"Gemini 3.6 Flash\"])",
+          "items": { "type": "string", "minLength": 1, "maxLength": 32 }
         }
       },
       "additionalProperties": false

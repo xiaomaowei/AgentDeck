@@ -318,6 +318,7 @@ class BridgeService:
         self._apply_both_usage_snapshots(state, codex_snap, ag_snap)
 
         from time import monotonic
+
         now = monotonic()
         fetched_at_codex = getattr(self.usage, "_fetched_at", None)
         fetched_at_ag = getattr(self.antigravity_usage, "_fetched_at", None)
@@ -369,6 +370,10 @@ class BridgeService:
                 weekly_refresh_text=ag_snap.weekly_refresh_text,
                 five_hour_remaining_percent=ag_snap.five_hour_remaining_percent,
                 five_hour_refresh_text=ag_snap.five_hour_refresh_text,
+                gemini_five_hour_remaining_percent=ag_snap.gemini_five_hour_remaining_percent,
+                gemini_five_hour_refresh_text=ag_snap.gemini_five_hour_refresh_text,
+                claude_five_hour_remaining_percent=ag_snap.claude_five_hour_remaining_percent,
+                claude_five_hour_refresh_text=ag_snap.claude_five_hour_refresh_text,
             )
         else:
             state.antigravity_usage = None
