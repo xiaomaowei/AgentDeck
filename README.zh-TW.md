@@ -131,4 +131,3 @@ git diff --check
 ## 授權
 
 AgentDeck 採用 [GNU GPL v3](LICENSE) 授權。
-
