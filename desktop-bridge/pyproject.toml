@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agentdeck-bridge"
 version = "0.1.0"
-description = "Agent-neutral desktop bridge for the AgentDeck ESP32 dashboard"
+description = "Agent-neutral desktop bridge for the AgentDeck dashboard"
 readme = "README.md"
 requires-python = ">=3.13"
 license = { text = "GPL-3.0-only" }

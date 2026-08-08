@@ -13,7 +13,7 @@
    - 來源主要為對話紀錄、系統提示、工具呼叫請求與工具傳回給模型的內容（Tool Call Response / Output）。
    - **Hook 影響**：Codex 執行 Hook 時，只有當 Hook 回傳給 Codex 並經由 Codex 寫入 model-visible output / `additionalContext` 的內容，才會直接增加模型 Context Token。本專案之 Client Hook (`hook.py`) 一般僅回傳 `{}` 或 `null`，因此 Hook 通訊主要消耗本機網絡 IPC 與序列化開銷。
 2. **工具輸出與位元組/行數 (Tool Output Bytes / Lines)**：
-   - 包含 `run_command` (如 Gradle, PlatformIO, pytest)、`view_file` 或搜尋工具在本機產生的 raw stdout / stderr。
+   - 包含 `run_command` (如 Gradle、pytest)、`view_file` 或搜尋工具在本機產生的 raw stdout / stderr。
    - 若大量 stdout 被模型直接讀取，將轉化為 Context Token。
 3. **Hook I/O 傳輸位元組 (Hook Request Bytes)**：
    - Codex 透過 stdin 傳給 `hook.py` 並轉發至 Bridge `/api/v1/hooks/codex` 的 JSON Payload 大小。
@@ -26,7 +26,7 @@
 ## 2. 核心架構與選擇說明
 
 ### 2.1 搜尋排除規範
-- 專案程式碼搜尋過濾（如 `ripgrep` / `rg` / `grep_search`）早已由標準 `.gitignore` 排除 `firmware/.pio/`、`android-app/app/build/`、`.venv/`、`.gradle/` 等巨型快取目錄。
+- 專案程式碼搜尋過濾（如 `ripgrep` / `rg` / `grep_search`）早已由標準 `.gitignore` 排除 `android-app/app/build/`、`.venv/`、`.gradle/` 等巨型快取目錄。
 - 無需在根目錄額外維護重複的 `.ignore` 或 `.rgignore`。
 
 ### 2.2 Hook 通配符保留 (`matcher = "*"`)
@@ -103,15 +103,11 @@ Compact payload bytes: 207 bytes
   ```powershell
   .\.venv\Scripts\python.exe -m pytest desktop-bridge\tests -q --tb=short
   ```
-- **Firmware / PlatformIO**:
-  ```powershell
-  .\.venv\Scripts\pio.exe run -d firmware -s
-  ```
 - **Android**:
   ```powershell
   .\android-app\gradlew.bat -p android-app testDebugUnitTest assembleDebug lintDebug -q --console=plain
   ```
-*註：若執行過程中遇到錯誤或需詳細診斷，只需移除 quiet 標誌 `-q` / `-s` 重新執行以取得完整 Verbose Log；Android 應保留 `--console=plain`，因為它不是 quiet flag 且可避免 ANSI/動態 console 輸出。*
+*註：若執行過程中遇到錯誤或需詳細診斷，只需移除 quiet 標誌 `-q` 重新執行以取得完整 Verbose Log；Android 應保留 `--console=plain`，因為它不是 quiet flag 且可避免 ANSI/動態 console 輸出。*
 
 ### 4.2 跨工具 Token / 輸出衛生原則
 

@@ -7,7 +7,7 @@
     "agent": "codex",
     "project": "AgentDeck",
     "status": "working",
-    "message": "Generating firmware",
+    "message": "Generating dashboard update",
     "elapsed": 135,
     "requires_action": false,
     "actions": [],

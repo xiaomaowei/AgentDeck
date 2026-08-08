@@ -43,7 +43,7 @@ Codex runs matching global and project hooks concurrently.
 1. Codex invokes `PermissionRequest` before showing a supported approval prompt.
 2. The command hook sends the event to the Bridge and waits.
 3. The Bridge publishes `requires_action: true` with a correlation `target_id`.
-4. Firmware maps its two buttons to generic `approve` and `reject` actions.
+4. Android maps its action buttons to generic `approve` and `reject` requests.
 5. The Codex adapter returns the documented `hookSpecificOutput.decision.behavior` value.
 6. After 300 seconds, the Bridge returns no decision and Codex uses its normal prompt.
 
