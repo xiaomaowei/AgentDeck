@@ -69,7 +69,7 @@ Codex 負責：
 - 測試程式修改
 - 為修復 Bug 而直接編輯專案
 
-任何會改變 Repository 內容的工作，都必須委派給 agy 或 Codex CLI Implementation Agent。
+任何會改變 Repository 內容的工作，都必須優先委派給 agy。只有在所有允許使用的 agy 模型均不可用、正式進入 Codex Implementation Fallback 後，才可委派給 Codex Subagent 或 Codex CLI Implementation Agent。
 
 Codex 可以執行唯讀或驗證操作，例如：
 
@@ -177,9 +177,17 @@ Codex 應盡可能將大型需求拆解成小型且邊界明確的 Implementatio
 
 ## 5. Implementation Routing
 
-### 第一優先：agy
+### 強制第一優先：agy
 
-只要 agy 額度可用，所有 Implementation Task 原則上優先委派給 agy。
+只要 agy 尚有任何允許使用的模型可用，**所有會修改 Repository 的 Implementation Task 都必須委派給 agy**。
+
+Codex 不得因下列理由跳過 agy：
+
+- Codex Subagent 或 Codex CLI 使用較方便
+- 任務較小或較簡單
+- Luna / Terra / Sol 可能更適合
+- Codex 判斷自行處理速度更快
+- 希望減少工具呼叫或縮短流程
 
 Codex 透過 PowerShell 呼叫 agy。
 
@@ -219,19 +227,53 @@ Codex 判斷任務具有較高複雜度或 Flash 不適合時，可使用：
 - 原因不明的 Bug
 - Flash 已執行失敗
 
+若某一 agy 模型因額度耗盡、Rate Limit 或服務不可用而無法執行，Codex 應先嘗試其他允許使用的 agy 模型。
+
+**只有所有允許使用的 agy 模型均不可用時，才可進入 Codex Implementation Fallback。**
+
 模型 Routing 應保持簡潔，不應為簡單任務消耗大量 Codex Token 分析模型選擇。
 
 ---
 
-## 6. agy 額度耗盡時的 Fallback
+## 6. Codex Subagent 使用限制
 
-當所有適合的 agy 模型因額度、Rate Limit 或其他可用性因素無法使用時：
+在 agy 可用期間：
 
-**允許 Codex 將 Implementation Task 委派給 Codex CLI。**
+**禁止使用 Codex Subagent 執行任何會修改 Repository 的 Implementation Task。**
+
+Codex Subagent 不得被視為 agy 的同級 Implementation Backend，也不得因任務較簡單、執行較方便或速度較快而取代 agy。
+
+agy 可用期間，Codex Subagent 僅可用於不修改 Repository 的輔助工作，例如：
+
+- 唯讀分析
+- Repository 探索
+- 資訊整理
+- 輔助規劃
+- 其他不會修改專案內容的工作
+
+只有在所有允許使用的 agy 模型均不可用，且已正式進入 Codex Implementation Fallback 後，Codex Subagent 才可作為 Implementation Agent。
+
+---
+
+## 7. agy 全部不可用時的 Codex Implementation Fallback
+
+只有在 Codex 確認所有允許使用的 agy 模型均因以下原因無法執行任務時：
+
+- 額度耗盡
+- Rate Limit
+- 服務不可用
+- 其他明確的可用性問題
+
+才允許進入 Codex Implementation Fallback。
+
+Fallback 可將 Implementation Task 委派給：
+
+- Codex Subagent；或
+- Codex CLI Implementation Agent
 
 此時仍維持角色隔離：
 
-**Codex Orchestrator ≠ Codex CLI Implementation Agent**
+**Codex Orchestrator ≠ Codex Implementation Agent**
 
 Orchestrator 仍負責：
 
@@ -242,17 +284,15 @@ Orchestrator 仍負責：
 - Review
 - 驗收
 
-Codex CLI 僅負責實作。
+Implementation Agent 僅負責實作。
 
----
+### Fallback 模型 Routing
 
-## 7. Codex CLI 模型 Routing
+由 Codex 根據**已拆解後的 Implementation Task**複雜度選擇模型與 reasoning level。
 
-agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜度選擇模型。
+#### Luna
 
-### Luna · Max
-
-**小型、明確、低風險任務優先使用 Luna Max。**
+小型、明確、低風險任務優先使用 Luna。
 
 適用：
 
@@ -268,6 +308,7 @@ agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜
 - Rename
 - 小型 Refactor
 - 明確的小型 Bug Fix
+- 已完成驗收後的機械性 Git 交付操作
 
 使用 Luna 的前提：
 
@@ -277,9 +318,9 @@ agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜
 - Acceptance Criteria 明確
 - 不需要重新理解整個架構
 
----
+Luna 的 reasoning level **不固定使用 Max**，由 Codex 根據任務難度選擇；簡單操作應優先使用較低且足夠的 reasoning level。
 
-### Terra
+#### Terra
 
 中等複雜度 Implementation Task 使用 Terra。
 
@@ -291,10 +332,9 @@ agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜
 - 有一定程度的業務邏輯
 - 需要理解部分架構
 - Luna 執行失敗且判斷與模型能力有關
+- 較複雜的 merge / rebase conflict
 
----
-
-### Sol
+#### Sol
 
 只有複雜、高風險或需要大量推理的 Implementation Task 才使用 Sol。
 
@@ -309,11 +349,11 @@ agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜
 - 原因不明且難以定位的 Bug
 - Terra 無法可靠完成的任務
 
-應避免因為 Sol 能力最強，就預設所有 Codex CLI Implementation Task 都使用 Sol。
+應避免因為 Sol 能力最強，就預設所有 Fallback Implementation Task 都使用 Sol。
 
 核心原則：
 
-> **先由 SOL High 將複雜問題拆成簡單問題，再盡可能讓 Luna / Terra 完成實作。**
+> **先由 SOL High 將複雜問題拆成簡單問題，再盡可能讓 Luna / Terra 完成 Fallback 實作。**
 
 ---
 
@@ -322,9 +362,10 @@ agy 不可用時，由 Codex 根據**已拆解後的 Implementation Task**複雜
 無論使用：
 
 - agy
-- Codex CLI Luna
-- Codex CLI Terra
-- Codex CLI Sol
+- Codex Subagent（僅 Fallback）
+- Codex CLI Luna（僅 Fallback）
+- Codex CLI Terra（僅 Fallback）
+- Codex CLI Sol（僅 Fallback）
 
 Implementation Agent 均負責：
 
@@ -506,12 +547,14 @@ Codex Review 應集中在：
 
 **Implementation Routing**
 
-**優先：agy**
+**強制第一優先：agy**
 - Gemini 3.6 Flash · medium
 - Claude Sonnet 4.6
+- 任一 agy 模型可用時，禁止使用 Codex Implementation Agent
 
-**agy 不可用：Codex CLI**
-- Luna Max → 小型 / 明確
+**僅當所有 agy 模型均不可用：Codex Implementation Fallback**
+- Codex Subagent / Codex CLI
+- Luna → 小型 / 明確（reasoning 依任務決定）
 - Terra → 中型
 - Sol → 複雜 / 高風險
 
