@@ -8,7 +8,7 @@ py -3.13 -m venv .venv
 python -m pip install -e ".\desktop-bridge[dev]"
 ```
 
-Android development requires Android Studio (including JBR), Android SDK Platform Tools, and a USB-debuggable phone. Enable USB debugging and authorize this computer.
+Android development requires a valid JDK 17+ (via `JAVA_HOME` or Android Studio JBR), Android SDK Platform Tools, and a USB-debuggable phone. Enable USB debugging and authorize this computer.
 
 ## Repository verification
 

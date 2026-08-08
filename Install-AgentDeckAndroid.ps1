@@ -3,13 +3,18 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $sdkPath = Join-Path $env:LOCALAPPDATA "Android\Sdk"
 $adbPath = Join-Path $sdkPath "platform-tools\adb.exe"
-$javaHomePath = "C:\Program Files\Android\Android Studio\jbr"
+$defaultJbrPath = "C:\Program Files\Android\Android Studio\jbr"
 
 if (-not (Test-Path -LiteralPath $adbPath)) {
     throw "找不到 Android SDK platform-tools：$adbPath"
 }
-if (-not (Test-Path -LiteralPath (Join-Path $javaHomePath "bin\java.exe"))) {
-    throw "找不到 Android Studio JBR：$javaHomePath"
+
+if ($env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin\java.exe"))) {
+    $javaHomePath = $env:JAVA_HOME
+} elseif (Test-Path -LiteralPath (Join-Path $defaultJbrPath "bin\java.exe")) {
+    $javaHomePath = $defaultJbrPath
+} else {
+    throw "找不到有效的 Java JDK。請將 JAVA_HOME 設定為有效的 JDK 路徑（含 bin\java.exe），或安裝包含 JBR 的 Android Studio ($defaultJbrPath)。"
 }
 
 $env:ANDROID_HOME = $sdkPath

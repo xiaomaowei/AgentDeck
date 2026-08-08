@@ -18,7 +18,7 @@ App 顯示專案、對話、狀態、經過時間、用量，以及支援的核�
 ## 前置需求
 
 - Windows 10/11、Git 與 Python 3.13 以上
-- Android Studio（含 JBR）、Android SDK Platform Tools，以及可啟用 USB 偵錯的 Android 手機
+- 有效的 `JAVA_HOME` (JDK 17+) 或 Android Studio（含 JBR）、Android SDK Platform Tools，以及可啟用 USB 偵錯的 Android 手機
 - 已在此電腦個別登入的 Codex Desktop 或 Codex CLI
 
 不得提交或複製 `.env`、`.venv`、`.codex/hooks.json`、Android local properties、Codex Token 或其他本機機密資料。Bridge 必須維持在本機回送位址；未加入驗證與傳輸安全前，勿公開到 LAN。
@@ -41,7 +41,7 @@ python -m pip install -e ".\desktop-bridge[dev]"
 .\Install-AgentDeckAndroid.ps1
 ```
 
-此指令碼使用 Android Studio JBR 與 `%LOCALAPPDATA%\Android\Sdk` 的 SDK，執行 Android 單元測試、建置 debug APK、以 ADB 安裝、設定反向通道並啟動 App。執行前請先開啟手機 USB 偵錯，並允許此電腦連線。
+此指令碼使用有效的 `JAVA_HOME` 環境變數（或 fallback 至 Android Studio JBR）與 `%LOCALAPPDATA%\Android\Sdk` 的 SDK，執行 Android 單元測試、建置 debug APK、以 ADB 安裝、設定反向通道並啟動 App。執行前請先開啟手機 USB 偵錯，並允許此電腦連線。
 
 ## 執行 Bridge 與 Android 裝置
 

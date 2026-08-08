@@ -34,7 +34,7 @@ The project uses Android Gradle Plugin 9.2, Gradle 9.4.1, Java 17 bytecode, `com
 .\Install-AgentDeckAndroid.ps1
 ```
 
-The script uses the Android Studio JBR and the SDK under `%LOCALAPPDATA%\Android\Sdk`, runs unit tests, builds the debug APK, installs it with ADB, configures port reversal, and launches the app.
+The script uses a valid `JAVA_HOME` (or falls back to Android Studio JBR) and the SDK under `%LOCALAPPDATA%\Android\Sdk`, runs unit tests, builds the debug APK, installs it with ADB, configures port reversal, and launches the app.
 
 For day-to-day use, leave the phone connected with USB debugging enabled and start the Android-only Bridge:
 

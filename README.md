@@ -18,7 +18,7 @@ The app shows project, conversation, status, elapsed time, usage, and supported 
 ## Requirements
 
 - Windows 10/11, Git, and Python 3.13 or later
-- Android Studio (including JBR), Android SDK Platform Tools, and a USB-debuggable Android phone
+- Valid `JAVA_HOME` (JDK 17+) or Android Studio (including JBR), Android SDK Platform Tools, and a USB-debuggable Android phone
 - Codex Desktop or Codex CLI, signed in separately on this computer
 
 Never commit or copy `.env`, `.venv`, `.codex/hooks.json`, Android local properties, Codex tokens, or other local secrets. Keep the Bridge on loopback; do not expose it to a LAN without authentication and transport security.
@@ -41,7 +41,7 @@ Build, test, install, and launch the app on the connected phone:
 .\Install-AgentDeckAndroid.ps1
 ```
 
-The script uses Android Studio JBR and the SDK at `%LOCALAPPDATA%\Android\Sdk`, runs Android unit tests, builds the debug APK, installs it with ADB, configures the reverse tunnel, and launches the app. Enable USB debugging and authorize this computer on the phone first.
+The script uses a valid `JAVA_HOME` (or falls back to Android Studio JBR) and the SDK at `%LOCALAPPDATA%\Android\Sdk`, runs Android unit tests, builds the debug APK, installs it with ADB, configures the reverse tunnel, and launches the app. Enable USB debugging and authorize this computer on the phone first.
 
 ## Run the Bridge and Android device
 
