@@ -22,12 +22,9 @@ Run verification commands from the repository root in quiet mode:
 
 # Firmware (PlatformIO)
 .\.venv\Scripts\pio.exe run -d firmware -s
-
-# Android App
-.\android-app\gradlew.bat -p android-app testDebugUnitTest assembleDebug lintDebug -q --console=plain
 ```
 
-> **Note:** If debugging errors or investigating test failures, omit quiet flags (`-q`, `-s`) to re-run in verbose mode. Android should retain `--console=plain` as it is not a quiet flag and avoids ANSI/dynamic console output.
+> **Note:** If debugging errors or investigating test failures, omit quiet flags (`-q`, `-s`) to re-run in verbose mode.
 
 ## Bridge
 

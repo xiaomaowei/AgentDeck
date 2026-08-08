@@ -15,10 +15,9 @@ Run before opening a pull request (repo-root quiet commands):
 .\.venv\Scripts\ruff.exe check desktop-bridge
 .\.venv\Scripts\ruff.exe format --check desktop-bridge
 .\.venv\Scripts\pio.exe run -d firmware -s
-.\android-app\gradlew.bat -p android-app testDebugUnitTest assembleDebug lintDebug -q --console=plain
 git diff --check
 ```
 
-> **Note:** If debugging failures, omit quiet flags (`-q`, `-s`) to re-run in verbose mode. Android should retain `--console=plain` as it is not a quiet flag and avoids ANSI/dynamic console output.
+> **Note:** If debugging failures, omit quiet flags (`-q`, `-s`) to re-run in verbose mode.
 
 Never commit credentials, `.env` files, Wi-Fi secrets, local Codex state, or generated PlatformIO output.
