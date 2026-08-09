@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -761,3 +762,300 @@ def test_update_plan_nested_3_steps_current_step_and_overwriting() -> None:
         }
     )
     assert u_all_completed.state.current_step == 3
+
+
+def test_pre_tool_use_extracts_commentary_before_tool_event(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    record = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_101",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Line 1\r\nLine 2"}],
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    update = adapter.translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "session-commentary-1",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo test"},
+            "transcript_path": str(transcript),
+        }
+    )
+
+    assert len(update.state.recent_events) == 2
+    comm_ev, tool_ev = update.state.recent_events
+    assert comm_ev.kind == "reply"
+    assert comm_ev.label == "已回覆"
+    assert comm_ev.content == "Line 1\nLine 2"
+    assert tool_ev.kind == "command"
+    assert "echo test" in tool_ev.label
+
+
+def test_post_tool_use_deduplicates_same_commentary_id(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    record = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_101",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Line 1\nLine 2"}],
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    common = {
+        "session_id": "session-commentary-1",
+        "cwd": "C:/work/AgentDeck",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo test"},
+        "transcript_path": str(transcript),
+    }
+
+    pre_update = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    assert len(pre_update.state.recent_events) == 2
+
+    post_update = adapter.translate({**common, "hook_event_name": "PostToolUse"})
+    assert len(post_update.state.recent_events) == 1
+    tool_ev = post_update.state.recent_events[0]
+    assert tool_ev.kind == "command"
+
+
+def test_subsequent_pre_tool_use_emits_new_commentary_once(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    record1 = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_101",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "First commentary"}],
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record1)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    common = {
+        "session_id": "session-commentary-seq",
+        "cwd": "C:/work/AgentDeck",
+        "tool_name": "Bash",
+        "transcript_path": str(transcript),
+    }
+
+    u1 = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    assert len(u1.state.recent_events) == 2
+    assert u1.state.recent_events[0].content == "First commentary"
+
+    # Append second commentary
+    record2 = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_102",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Second commentary"}],
+            "phase": "commentary",
+        },
+    }
+    with transcript.open("a", encoding="utf-8") as f:
+        f.write(f"{json.dumps(record2)}\n")
+
+    u2 = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    assert len(u2.state.recent_events) == 2
+    assert u2.state.recent_events[0].content == "Second commentary"
+
+    # Subsequent PostToolUse does not duplicate second commentary
+    u3 = adapter.translate({**common, "hook_event_name": "PostToolUse"})
+    assert len(u3.state.recent_events) == 1
+
+
+def test_permission_request_extracts_commentary_if_present(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    record = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_perm_1",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Asking permission"}],
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    update = adapter.translate(
+        {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "session-perm",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "transcript_path": str(transcript),
+        }
+    )
+
+    assert len(update.state.recent_events) == 2
+    assert update.state.recent_events[0].content == "Asking permission"
+    assert update.state.recent_events[1].kind == "command"
+
+
+def test_commentary_content_normalization_and_truncation(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    long_text = "Header\r\n" + ("A" * 2000) + "  \r\n  "
+    record = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_long",
+            "role": "assistant",
+            "content": long_text,
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    update = adapter.translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "session-long",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "transcript_path": str(transcript),
+        }
+    )
+
+    assert len(update.state.recent_events) == 2
+    content = update.state.recent_events[0].content
+    assert content is not None
+    assert "\r\n" not in content
+    assert content.startswith("Header\nA")
+    assert len(content) == 1600
+
+
+def test_malformed_and_missing_transcript_fails_open(tmp_path: Path) -> None:
+    adapter = CodexAdapter()
+
+    # Non-existent transcript
+    u_missing = adapter.translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-fail",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "transcript_path": str(tmp_path / "nonexistent.jsonl"),
+        }
+    )
+    assert len(u_missing.state.recent_events) == 1
+
+    # Malformed JSON
+    bad_json = tmp_path / "bad.jsonl"
+    bad_json.write_text("NOT JSON\n{bad json}\n", encoding="utf-8")
+    u_bad = adapter.translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-fail",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "transcript_path": str(bad_json),
+        }
+    )
+    assert len(u_bad.state.recent_events) == 1
+
+    # Unrelated response item (phase != commentary)
+    unrelated = tmp_path / "unrelated.jsonl"
+    rec = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_user",
+            "role": "user",
+            "content": "user prompt",
+            "phase": "user_input",
+        },
+    }
+    unrelated.write_text(f"{json.dumps(rec)}\n", encoding="utf-8")
+    u_unrelated = adapter.translate(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-fail",
+            "cwd": "C:/work/AgentDeck",
+            "tool_name": "Bash",
+            "transcript_path": str(unrelated),
+        }
+    )
+    assert len(u_unrelated.state.recent_events) == 1
+
+
+def test_session_end_clears_last_commentary_id_cache(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    record = {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_end_1",
+            "role": "assistant",
+            "content": "Before session end",
+            "phase": "commentary",
+        },
+    }
+    transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+
+    adapter = CodexAdapter()
+    common = {
+        "session_id": "session-end-test",
+        "cwd": "C:/work/AgentDeck",
+        "tool_name": "Bash",
+        "transcript_path": str(transcript),
+    }
+
+    u1 = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    assert len(u1.state.recent_events) == 2
+
+    # End session
+    adapter.translate({**common, "hook_event_name": "SessionEnd"})
+    assert "session-end-test" not in adapter._last_commentary_ids
+
+    # Subsequent PreToolUse re-emits msg_end_1 as cache was cleared
+    u2 = adapter.translate({**common, "hook_event_name": "PreToolUse"})
+    assert len(u2.state.recent_events) == 2
+
+
+def test_last_commentary_id_cache_bounded_by_max_sessions_cache(tmp_path: Path) -> None:
+    adapter = CodexAdapter()
+
+    for i in range(110):
+        transcript = tmp_path / f"t_{i}.jsonl"
+        record = {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "id": f"msg_b_{i}",
+                "role": "assistant",
+                "content": f"Commentary {i}",
+                "phase": "commentary",
+            },
+        }
+        transcript.write_text(f"{json.dumps(record)}\n", encoding="utf-8")
+        adapter.translate(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": f"session-{i}",
+                "cwd": "C:/work/AgentDeck",
+                "tool_name": "Bash",
+                "transcript_path": str(transcript),
+            }
+        )
+
+    assert len(adapter._last_commentary_ids) == codex_module.MAX_SESSIONS_CACHE

@@ -8,12 +8,18 @@ from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ..models import (
+    MAX_TURN_TOOL_ITEMS,
     AgentState,
     AgentStatus,
+    CurrentTurn,
     DeviceAction,
     RecentEvent,
+    TurnItem,
+    TurnItemKind,
+    TurnItemPhase,
     extract_agy_model,
     normalize_model_slug,
     resolve_project,
@@ -39,8 +45,11 @@ class CodexAdapter(AgentAdapter):
     def __init__(self, token_reader: CodexTokenReader | None = None) -> None:
         self.token_reader = token_reader or CodexTokenReader()
         self._session_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._last_commentary_ids: OrderedDict[str, str] = OrderedDict()
         # Per-session model history: {session_id: [label, ...]} (insertion-ordered, de-duped)
         self._model_history: dict[str, list[str]] = {}
+        # Per-session current turn: {session_id: CurrentTurn}
+        self._current_turns: OrderedDict[str, CurrentTurn] = OrderedDict()
 
     def translate(self, event: dict[str, Any]) -> HookUpdate:
         event_name = str(event.get("hook_event_name", "Unknown"))
@@ -54,15 +63,25 @@ class CodexAdapter(AgentAdapter):
         conversation_tokens = self.token_reader.get_conversation_tokens(session_id)
         steps, current_step = self._resolve_steps(session_id, event_name, event)
         recent_event = self._extract_recent_event(event_name, event, message)
-        recent_events = (recent_event,) if recent_event is not None else ()
+        commentary_event = self._extract_commentary_event(session_id, event_name, event)
+        recent_events_list: list[RecentEvent] = []
+        if commentary_event is not None:
+            recent_events_list.append(commentary_event)
+        if recent_event is not None:
+            recent_events_list.append(recent_event)
+        recent_events = tuple(recent_events_list)
 
         # Accumulate model labels for this session
         self._accumulate_models(session_id, event)
+
+        # Update current turn model
+        self._update_current_turn(session_id, event_name, event, commentary_event)
 
         if event_name == "SessionEnd":
             self._clear_session(session_id)
 
         models = tuple(self._model_history.get(session_id, []))
+        current_turn = self._current_turns.get(session_id)
 
         state = AgentState(
             agent=self.name,
@@ -82,6 +101,7 @@ class CodexAdapter(AgentAdapter):
             actions=(DeviceAction.APPROVE, DeviceAction.REJECT) if waiting else (),
             target_id=None,
             models=models,
+            current_turn=current_turn,
         )
         if waiting:
             state.target_id = f"approval_{state.id}"
@@ -94,6 +114,404 @@ class CodexAdapter(AgentAdapter):
     def _clear_session(self, session_id: str) -> None:
         self._session_cache.pop(session_id, None)
         self._model_history.pop(session_id, None)
+        self._last_commentary_ids.pop(session_id, None)
+        self._current_turns.pop(session_id, None)
+
+    @staticmethod
+    def _now_iso() -> str:
+        """Return current UTC time as ISO-8601 string."""
+        return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+    @staticmethod
+    def _extract_tool_invocation_id(event: dict[str, Any]) -> str | None:
+        """Extract tool invocation / call ID from hook event if present."""
+        for key in ("tool_use_id", "tool_call_id", "call_id", "tool_id"):
+            val = event.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        tool_input = event.get("tool_input")
+        if isinstance(tool_input, dict):
+            for key in ("tool_use_id", "tool_call_id", "call_id", "id"):
+                val = tool_input.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        return None
+
+    @staticmethod
+    def _tool_invocation_signature(tool_name: str, tool_input: Any) -> str:
+        """Derive a normalized signature for matching tool invocations."""
+        t_name = str(tool_name or "").strip().lower()
+        input_part = ""
+        if isinstance(tool_input, dict):
+            raw = (
+                tool_input.get("command")
+                or tool_input.get("path")
+                or tool_input.get("file_path")
+                or tool_input.get("description")
+                or ""
+            )
+            if isinstance(raw, str):
+                input_part = raw.strip()
+        elif isinstance(tool_input, str):
+            input_part = tool_input.strip()
+        return f"{t_name}::{input_part}"
+
+    def _touch_current_turn(self, session_id: str, turn: CurrentTurn) -> None:
+        if session_id in self._current_turns:
+            self._current_turns.move_to_end(session_id)
+        self._current_turns[session_id] = turn
+        while len(self._current_turns) > MAX_SESSIONS_CACHE:
+            self._current_turns.popitem(last=False)
+
+    def _update_current_turn(
+        self,
+        session_id: str,
+        event_name: str,
+        event: dict[str, Any],
+        commentary_event: RecentEvent | None,
+    ) -> None:
+        """Update the per-session CurrentTurn based on the lifecycle hook event."""
+        if event_name == "UserPromptSubmit":
+            # Create a new turn; reset any previous turn for this session
+            prompt = event.get("prompt", "")
+            if not isinstance(prompt, str):
+                prompt = ""
+            turn_id = f"turn_{uuid4().hex[:16]}"
+            turn = CurrentTurn(
+                id=turn_id,
+                started_at=self._now_iso(),
+                prompt=prompt,
+                items=[],
+            )
+            self._touch_current_turn(session_id, turn)
+            return
+
+        turn = self._current_turns.get(session_id)
+        if turn is None:
+            return
+
+        self._current_turns.move_to_end(session_id)
+        now = self._now_iso()
+
+        # -- Commentary items: append chronologically when captured --
+        if commentary_event is not None:
+            commentary_id = f"comm_{self._last_commentary_ids.get(session_id, uuid4().hex[:16])}"
+            existing_comm = next((i for i in turn.items if i.id == commentary_id), None)
+            if existing_comm is None:
+                comm_item = TurnItem(
+                    id=commentary_id,
+                    timestamp=now,
+                    kind=TurnItemKind.COMMENTARY,
+                    phase=TurnItemPhase.DELIVERED,
+                    label="Commentary",
+                    content=commentary_event.content,
+                )
+                # Appending chronologically preserves exact event ordering
+                turn.items.append(comm_item)
+
+        # -- Tool / Approval items --
+        if event_name in ("PreToolUse", "PostToolUse", "PermissionRequest"):
+            tool_name = str(event.get("tool_name", "tool"))
+            tool_input = event.get("tool_input")
+            tool_summary = self._tool_summary(tool_name, tool_input)
+            inv_id = self._extract_tool_invocation_id(event)
+            sig = self._tool_invocation_signature(tool_name, tool_input)
+
+            if event_name == "PermissionRequest":
+                kind = TurnItemKind.APPROVAL
+                phase = TurnItemPhase.WAITING
+                label = f"需要確認 {tool_summary}" if tool_summary != "指令" else "需要確認指令"
+
+                existing: TurnItem | None = None
+                if inv_id:
+                    target_id = f"approval_{turn.id}_{inv_id}"
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.id == target_id and i.kind == TurnItemKind.APPROVAL
+                        ),
+                        None,
+                    )
+
+                if existing is None:
+                    item_id = (
+                        f"approval_{turn.id}_{inv_id}"
+                        if inv_id
+                        else f"approval_{turn.id}_{uuid4().hex[:12]}"
+                    )
+                    new_item = TurnItem(
+                        id=item_id,
+                        timestamp=now,
+                        kind=kind,
+                        phase=phase,
+                        label=label,
+                        _sig=sig,
+                    )
+                    turn.items.append(new_item)
+                else:
+                    existing.phase = phase
+                    existing.label = label
+                    existing.timestamp = now
+
+            elif event_name == "PreToolUse":
+                kind = TurnItemKind.TOOL
+                phase = TurnItemPhase.RUNNING
+                label = f"正在執行 {tool_summary}" if tool_summary != "指令" else "執行了指令"
+
+                # Mark any matching WAITING approval item as DELIVERED so it doesn't
+                # steal PostToolUse
+                matching_approval: TurnItem | None = None
+                if inv_id:
+                    target_id = f"approval_{turn.id}_{inv_id}"
+                    matching_approval = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.id == target_id and i.kind == TurnItemKind.APPROVAL
+                        ),
+                        None,
+                    )
+                if matching_approval is None:
+                    matching_approval = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.kind == TurnItemKind.APPROVAL
+                            and i.phase == TurnItemPhase.WAITING
+                            and (i._sig == sig or not i._sig)
+                        ),
+                        None,
+                    )
+                if matching_approval is not None:
+                    matching_approval.phase = TurnItemPhase.DELIVERED
+
+                item_id = (
+                    f"tool_{turn.id}_{inv_id}" if inv_id else f"tool_{turn.id}_{uuid4().hex[:12]}"
+                )
+                new_item = TurnItem(
+                    id=item_id,
+                    timestamp=now,
+                    kind=kind,
+                    phase=phase,
+                    label=label,
+                    _sig=sig,
+                )
+                turn.items.append(new_item)
+
+            else:  # PostToolUse
+                kind = TurnItemKind.TOOL
+                phase = TurnItemPhase.COMPLETED
+                label = f"已完成 {tool_summary}" if tool_summary != "指令" else "完成了指令"
+
+                existing: TurnItem | None = None
+                if inv_id:
+                    target_id = f"tool_{turn.id}_{inv_id}"
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.id == target_id
+                            and i.kind == TurnItemKind.TOOL
+                            and i.phase != TurnItemPhase.COMPLETED
+                        ),
+                        None,
+                    )
+
+                if existing is None:
+                    # 1. Match running TOOL items with exact signature
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.kind == TurnItemKind.TOOL
+                            and i.phase == TurnItemPhase.RUNNING
+                            and i._sig == sig
+                        ),
+                        None,
+                    )
+                if existing is None:
+                    # 2. Match running TOOL items by tool_name prefix of signature
+                    tool_prefix = f"{tool_name.strip().lower()}::"
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.kind == TurnItemKind.TOOL
+                            and i.phase == TurnItemPhase.RUNNING
+                            and (i._sig.startswith(tool_prefix) or not i._sig)
+                        ),
+                        None,
+                    )
+                if existing is None:
+                    # 3. Match any running TOOL item FIFO
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.kind == TurnItemKind.TOOL and i.phase == TurnItemPhase.RUNNING
+                        ),
+                        None,
+                    )
+                if existing is None:
+                    # 4. Fall back to waiting APPROVAL items if no running TOOL item exists
+                    existing = next(
+                        (
+                            i
+                            for i in turn.items
+                            if i.kind == TurnItemKind.APPROVAL and i.phase == TurnItemPhase.WAITING
+                        ),
+                        None,
+                    )
+
+                if existing is not None:
+                    existing.phase = phase
+                    existing.label = label
+                    existing.timestamp = now
+                else:
+                    item_id = (
+                        f"tool_{turn.id}_{inv_id}"
+                        if inv_id
+                        else f"tool_{turn.id}_{uuid4().hex[:12]}"
+                    )
+                    new_item = TurnItem(
+                        id=item_id,
+                        timestamp=now,
+                        kind=kind,
+                        phase=phase,
+                        label=label,
+                        _sig=sig,
+                    )
+                    turn.items.append(new_item)
+
+            # Enforce retention: keep at most MAX_TURN_TOOL_ITEMS tool/approval items
+            tool_items = [
+                i for i in turn.items if i.kind in (TurnItemKind.TOOL, TurnItemKind.APPROVAL)
+            ]
+            if len(tool_items) > MAX_TURN_TOOL_ITEMS:
+                oldest_tool = tool_items[0]
+                turn.items.remove(oldest_tool)
+
+        elif event_name == "Stop":
+            last_reply = event.get("last_assistant_message")
+            final_content = None
+            if isinstance(last_reply, str):
+                normalized = last_reply.replace("\r\n", "\n").strip()
+                if normalized:
+                    final_content = normalized
+            final_item = TurnItem(
+                id=f"final_{turn.id}",
+                timestamp=now,
+                kind=TurnItemKind.FINAL,
+                phase=TurnItemPhase.DELIVERED,
+                label="最終答案",
+                content=final_content,
+            )
+            # Replace existing final item if present, else append
+            existing_final = next((i for i in turn.items if i.kind == TurnItemKind.FINAL), None)
+            if existing_final is not None:
+                existing_final.phase = TurnItemPhase.DELIVERED
+                existing_final.label = final_item.label
+                existing_final.content = final_item.content
+                existing_final.timestamp = now
+            else:
+                turn.items.append(final_item)
+
+    def _extract_commentary_event(
+        self, session_id: str, event_name: str, event: dict[str, Any]
+    ) -> RecentEvent | None:
+        if event_name not in ("PreToolUse", "PostToolUse", "PermissionRequest"):
+            return None
+
+        transcript_path = event.get("transcript_path")
+        commentary = self._read_transcript_commentary(transcript_path)
+        if commentary is None:
+            return None
+
+        msg_id, content = commentary
+
+        if self._last_commentary_ids.get(session_id) == msg_id:
+            self._last_commentary_ids.move_to_end(session_id)
+            return None
+
+        if session_id in self._last_commentary_ids:
+            self._last_commentary_ids.move_to_end(session_id)
+        self._last_commentary_ids[session_id] = msg_id
+        while len(self._last_commentary_ids) > MAX_SESSIONS_CACHE:
+            self._last_commentary_ids.popitem(last=False)
+
+        return RecentEvent(
+            kind="reply",
+            label="已回覆",
+            content=content,
+        )
+
+    @staticmethod
+    def _read_transcript_commentary(transcript_path: object) -> tuple[str, str] | None:
+        """Fail-open tail read of a transcript file to find latest assistant commentary message."""
+        if not isinstance(transcript_path, str) or not transcript_path.strip():
+            return None
+        try:
+            path = Path(transcript_path)
+            if not path.is_file():
+                return None
+            with path.open("rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                tail_start = max(0, size - MAX_TRANSCRIPT_TAIL_BYTES)
+                f.seek(tail_start)
+                tail = f.read().decode("utf-8", errors="replace")
+            lines = tail.splitlines()
+            if tail_start > 0 and lines:
+                lines = lines[1:]
+            for line in reversed(lines):
+                try:
+                    record = json.loads(line)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "response_item":
+                    continue
+                payload = record.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if (
+                    payload.get("type") == "message"
+                    and payload.get("role") == "assistant"
+                    and payload.get("phase") == "commentary"
+                ):
+                    msg_id = payload.get("id")
+                    if not isinstance(msg_id, str) or not msg_id.strip():
+                        continue
+                    text = CodexAdapter._extract_text_from_content(payload.get("content"))
+                    if not text:
+                        continue
+                    normalized = text.replace("\r\n", "\n").strip()
+                    if not normalized:
+                        continue
+                    return msg_id.strip(), normalized[:1600]
+        except (OSError, ValueError, UnicodeError):
+            pass
+        return None
+
+    @staticmethod
+    def _extract_text_from_content(content: Any) -> str:
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            snippets: list[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    snippets.append(item)
+                elif isinstance(item, dict):
+                    t = item.get("text") or item.get("output_text")
+                    if isinstance(t, str):
+                        snippets.append(t)
+            return "".join(snippets)
+        if isinstance(content, dict):
+            t = content.get("text") or content.get("output_text")
+            if isinstance(t, str):
+                return t
+        return ""
 
     def _accumulate_models(self, session_id: str, event: dict[str, Any]) -> None:
         """Extract and accumulate model label(s) from event into per-session history."""

@@ -130,6 +130,33 @@
           "maxItems": 8,
           "description": "Ordered, de-duped list of model labels used in this session (e.g. [\"Sol High\", \"Gemini 3.6 Flash\"])",
           "items": { "type": "string", "minLength": 1, "maxLength": 32 }
+        },
+        "current_turn": {
+          "type": ["object", "null"],
+          "description": "Current Codex turn progress (added in Task 1; backward-compatible).",
+          "required": ["id", "started_at", "prompt", "items"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "started_at": { "type": "string" },
+            "prompt": { "type": "string", "maxLength": 8000 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "timestamp", "kind", "phase", "label"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "timestamp": { "type": "string" },
+                  "kind": { "enum": ["commentary", "tool", "approval", "final"] },
+                  "phase": { "enum": ["running", "completed", "waiting", "delivered"] },
+                  "label": { "type": "string", "maxLength": 180 },
+                  "content": { "type": ["string", "null"], "maxLength": 4000 }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

@@ -1,3 +1,5 @@
+from typing import Any
+
 from agentdeck_bridge.usage import (
     AntigravityUsage,
     CodexUsage,
@@ -138,3 +140,113 @@ def test_bounded_append_preserves_cross_chunk_ansi_sequences() -> None:
     chunk2 = "31mRED\x1b[0m text"
     combined = bounded_append(chunk1, chunk2, max_length=100)
     assert _strip_terminal_control(combined) == "text RED text"
+
+
+CLAUDE_ONLY_SAMPLE = """
+CLAUDE AND GPT MODELS
+Models within this group: Claude Opus, Claude Sonnet, GPT-OSS
+Weekly Limit Remaining
+[████████████████████████████████████████        ] 100.00%
+100% remaining · Quota available
+Five Hour Limit Remaining
+[████████████████████████████████████████        ] 100.00%
+100% remaining · Quota available
+"""
+
+
+async def test_antigravity_usage_merges_partial_snapshot_preserving_cached_provider() -> None:
+    results = iter([ANTIGRAVITY_SAMPLE, CLAUDE_ONLY_SAMPLE])
+    usage = AntigravityUsage(runner=lambda: next(results))
+
+    first = await usage.current()
+    assert first is not None
+    assert first.gemini_five_hour_remaining_percent == 78.19
+    assert first.gemini_five_hour_refresh_text == "Refreshes in 4m"
+
+    usage.invalidate()
+    second = await usage.current()
+    assert second is not None
+    assert second.gemini_five_hour_remaining_percent == 78.19
+    assert second.gemini_five_hour_refresh_text == "Refreshes in 4m"
+    assert second.claude_five_hour_remaining_percent == 100.0
+
+
+def test_antigravity_usage_run_cli_waits_for_dual_providers(monkeypatch: Any) -> None:
+    import sys
+    from unittest.mock import MagicMock
+
+    gemini_chunk = """
+? for shortcuts
+GEMINI MODELS
+Weekly Limit Remaining
+96% remaining
+Five Hour Limit Remaining
+78% remaining
+"""
+    claude_weekly_chunk = """
+CLAUDE AND GPT MODELS
+Weekly Limit Remaining
+100% remaining
+"""
+    claude_five_hour_chunk = """
+Five Hour Limit Remaining
+85% remaining
+"""
+
+    mock_process = MagicMock()
+    mock_process.isalive.side_effect = [True, True, True, False]
+    mock_process.read.side_effect = [gemini_chunk, claude_weekly_chunk, claude_five_hour_chunk, ""]
+
+    class MockPtyProcess:
+        @classmethod
+        def spawn(cls, *args: Any, **kwargs: Any) -> MagicMock:
+            return mock_process
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr("os.name", "nt")
+
+    import winpty
+
+    monkeypatch.setattr(winpty, "PtyProcess", MockPtyProcess)
+
+    usage = AntigravityUsage(timeout=5.0)
+    output = usage._run_cli()
+
+    assert "GEMINI MODELS" in output
+    assert "CLAUDE AND GPT MODELS" in output
+    assert "Five Hour Limit Remaining" in output
+    assert "85% remaining" in output
+
+
+CONTAMINATED_GEMINI_SAMPLE = """
+? for shortcuts · ? help · Gemini 3.6 Flash · mediuGEMINI MODELS
+  Models within this group: Gemini Flash, Gemini Pro
+Weekly Limit Remaining
+[████████████████████████████████████████████████] 66.00%
+66% remaining · Refreshes in 84h 53m
+Five Hour Limit Remaining
+[████████████████████████████████████████        ] 73.00%
+73% remaining · Refreshes in 3h 1m
+CLAUDE AND GPT MODELS
+  Models within this group: Claude Opus, Claude Sonnet, GPT-OSS
+Weekly Limit Remaining
+[████████████████████████████████████████████████] 100.00%
+100% remaining · Quota available
+Five Hour Limit Remaining
+[████████████████████████████████████████        ] 85.00%
+85% remaining · Quota available
+"""
+
+
+def test_parse_antigravity_usage_handles_contaminated_gemini_heading() -> None:
+    snapshot = parse_antigravity_usage(CONTAMINATED_GEMINI_SAMPLE)
+
+    assert snapshot is not None
+    assert snapshot.provider == "antigravity"
+    assert snapshot.model_label == "Gemini Flash, Gemini Pro"
+    assert snapshot.gemini_five_hour_remaining_percent == 73.0
+    assert snapshot.gemini_five_hour_refresh_text == "Refreshes in 3h 1m"
+    assert snapshot.claude_five_hour_remaining_percent == 85.0
+    assert snapshot.claude_five_hour_refresh_text == "Quota available"
+    assert snapshot.five_hour_remaining_percent == 73
+    assert snapshot.weekly_remaining_percent == 66

@@ -15,26 +15,42 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
-import org.json.JSONException;
+/**
+ * Main Activity: hosts the H5 WebView dashboard surface.
+ *
+ * <p>The native {@link AgentDeckView} and {@link DashboardState} are preserved as-is.
+ * This Activity now delegates the display to {@link H5Bridge}, which manages
+ * the WebView and the WebMessageChannel communication with the React H5 UI.
+ *
+ * <p>All backend services remain unchanged:
+ * <ul>
+ *   <li>{@link AgentDeckService} runs as a foreground service and owns SSE + cache.</li>
+ *   <li>Broadcasts ({@link AgentDeckService#ACTION_STATE},
+ *       {@link AgentDeckService#ACTION_CONNECTION}) are received here and
+ *       forwarded to H5 via {@link H5Bridge#pushDashboard}.</li>
+ *   <li>Cached dashboard and connection flag are loaded from SharedPreferences
+ *       on Activity startup and pushed to H5 once the port is ready.</li>
+ * </ul>
+ */
+public final class MainActivity extends Activity {
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+    private H5Bridge h5Bridge;
 
-public final class MainActivity extends Activity implements AgentDeckView.ActionListener {
-    private AgentDeckView dashboardView;
-    private final ExecutorService actionExecutor = Executors.newSingleThreadExecutor();
+    // Last known state (raw JSON + connected flag) – buffered while port is starting
+    private String lastDashboardJson = null;
+    private boolean lastConnected = false;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AgentDeckService.ACTION_STATE.equals(intent.getAction())) {
-                showDashboard(intent.getStringExtra(AgentDeckService.EXTRA_JSON));
+                String json = intent.getStringExtra(AgentDeckService.EXTRA_JSON);
+                lastDashboardJson = json;
+                h5Bridge.pushDashboard(json, lastConnected);
             } else if (AgentDeckService.ACTION_CONNECTION.equals(intent.getAction())) {
                 boolean connected = intent.getBooleanExtra(AgentDeckService.EXTRA_CONNECTED, false);
-                dashboardView.setConnected(connected);
-                if (!connected) {
-                    dashboardView.showFeedback(true, "Bridge 已斷開，正在嘗試重新連線...");
-                }
+                lastConnected = connected;
+                h5Bridge.pushDashboard(lastDashboardJson, connected);
             }
         }
     };
@@ -43,14 +59,15 @@ public final class MainActivity extends Activity implements AgentDeckView.Action
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         configureFullScreenAndInsets();
-        dashboardView = new AgentDeckView(this);
-        dashboardView.setActionListener(this);
-        setContentView(dashboardView);
 
-        setupWindowInsets();
+        h5Bridge = new H5Bridge(this);
+        setContentView(h5Bridge.getWebView());
 
+        setupWindowInsetsForWebView();
         registerAgentDeckReceiver();
-        loadCachedDashboard();
+        loadCachedState();
+        h5Bridge.loadApp();
+
         startForegroundService(new Intent(this, AgentDeckService.class));
         requestNotificationPermission();
     }
@@ -58,26 +75,16 @@ public final class MainActivity extends Activity implements AgentDeckView.Action
     @Override
     protected void onDestroy() {
         unregisterReceiver(receiver);
-        actionExecutor.shutdownNow();
+        h5Bridge.destroy();
         super.onDestroy();
     }
 
-    @Override
-    public void onAction(String action, String targetId) {
-        actionExecutor.execute(() -> {
-            boolean accepted = BridgeClient.postAction(action, targetId);
-            runOnUiThread(() -> {
-                if (accepted) {
-                    dashboardView.clearPendingAction();
-                } else {
-                    dashboardView.showFeedback(true, "操作處理失敗 (Bridge 拒絕或連線異常)");
-                }
-            });
-        });
-    }
+    // -----------------------------------------------------------------------
+    // Private helpers
+    // -----------------------------------------------------------------------
 
-    private void setupWindowInsets() {
-        dashboardView.setOnApplyWindowInsetsListener((v, insets) -> {
+    private void setupWindowInsetsForWebView() {
+        h5Bridge.getWebView().setOnApplyWindowInsetsListener((v, insets) -> {
             int left = 0, top = 0, right = 0, bottom = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 android.graphics.Insets sysInsets = insets.getInsets(
@@ -87,7 +94,7 @@ public final class MainActivity extends Activity implements AgentDeckView.Action
                 right = sysInsets.right;
                 bottom = sysInsets.bottom;
             }
-            dashboardView.setWindowInsets(left, top, right, bottom);
+            v.setPadding(left, top, right, bottom);
             return insets;
         });
     }
@@ -104,22 +111,13 @@ public final class MainActivity extends Activity implements AgentDeckView.Action
         }
     }
 
-    private void loadCachedDashboard() {
-        android.content.SharedPreferences preferences = getSharedPreferences(
-                AgentDeckService.PREFS, MODE_PRIVATE);
-        dashboardView.setConnected(preferences.getBoolean(
-                AgentDeckService.PREF_CONNECTED, false));
-        String json = preferences.getString(AgentDeckService.PREF_DASHBOARD, null);
-        showDashboard(json);
-    }
-
-    private void showDashboard(String json) {
-        if (json == null || json.isBlank()) return;
-        try {
-            dashboardView.setDashboard(DashboardState.fromJson(json));
-        } catch (JSONException ignored) {
-            dashboardView.setConnected(false);
-        }
+    private void loadCachedState() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(AgentDeckService.PREFS, MODE_PRIVATE);
+        lastConnected = prefs.getBoolean(AgentDeckService.PREF_CONNECTED, false);
+        lastDashboardJson = prefs.getString(AgentDeckService.PREF_DASHBOARD, null);
+        // pushDashboard buffers if the port is not yet ready (it is not yet).
+        h5Bridge.pushDashboard(lastDashboardJson, lastConnected);
     }
 
     private void requestNotificationPermission() {
@@ -147,4 +145,3 @@ public final class MainActivity extends Activity implements AgentDeckView.Action
         );
     }
 }
-

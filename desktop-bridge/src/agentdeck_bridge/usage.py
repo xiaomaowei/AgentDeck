@@ -11,7 +11,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -122,8 +122,20 @@ def _strip_terminal_control(text: str) -> str:
     return ANSI_ESCAPE_RE.sub("", text).replace("\r", "")
 
 
+KNOWN_PROVIDER_HEADINGS = ("GEMINI MODELS", "CLAUDE AND GPT MODELS")
+
+
 def _is_group_heading(line: str) -> bool:
     return bool(re.fullmatch(r"[A-Z][A-Z0-9 &/+_.-]{2,}", line)) and not WINDOW_RE.match(line)
+
+
+def _extract_group_heading(line: str) -> str | None:
+    if _is_group_heading(line):
+        return line
+    for heading in KNOWN_PROVIDER_HEADINGS:
+        if line.endswith(heading):
+            return heading
+    return None
 
 
 _GEMINI_KEYWORDS = re.compile(r"gemini", re.IGNORECASE)
@@ -188,9 +200,10 @@ def parse_antigravity_usage(output: str) -> UsageSnapshot | None:
                 pending_percent = _clamp_percent(float(inline_percent.group(1)))
             continue
 
-        if _is_group_heading(line):
+        heading = _extract_group_heading(line)
+        if heading:
             flush_bucket()
-            current_group = line
+            current_group = heading
             continue
 
         if not current_window:
@@ -331,12 +344,54 @@ class AntigravityUsage:
             return self._snapshot
         snapshot = self._fetch()
         if snapshot is not None:
-            self._snapshot = snapshot
+            self._snapshot = self._merge_snapshots(self._snapshot, snapshot)
             self._fetched_at = now
             self._retry_at = 0.0
         else:
             self._retry_at = now + RETRY_SECONDS
         return self._snapshot
+
+    @staticmethod
+    def _merge_snapshots(cached: UsageSnapshot | None, fresh: UsageSnapshot) -> UsageSnapshot:
+        if cached is None or cached.provider != fresh.provider:
+            return fresh
+
+        gemini_percent = (
+            fresh.gemini_five_hour_remaining_percent
+            if fresh.gemini_five_hour_remaining_percent is not None
+            else cached.gemini_five_hour_remaining_percent
+        )
+        gemini_refresh = (
+            fresh.gemini_five_hour_refresh_text
+            if fresh.gemini_five_hour_refresh_text
+            else cached.gemini_five_hour_refresh_text
+        )
+        claude_percent = (
+            fresh.claude_five_hour_remaining_percent
+            if fresh.claude_five_hour_remaining_percent is not None
+            else cached.claude_five_hour_remaining_percent
+        )
+        claude_refresh = (
+            fresh.claude_five_hour_refresh_text
+            if fresh.claude_five_hour_refresh_text
+            else cached.claude_five_hour_refresh_text
+        )
+
+        if (
+            gemini_percent == fresh.gemini_five_hour_remaining_percent
+            and gemini_refresh == fresh.gemini_five_hour_refresh_text
+            and claude_percent == fresh.claude_five_hour_remaining_percent
+            and claude_refresh == fresh.claude_five_hour_refresh_text
+        ):
+            return fresh
+
+        return replace(
+            fresh,
+            gemini_five_hour_remaining_percent=gemini_percent,
+            gemini_five_hour_refresh_text=gemini_refresh,
+            claude_five_hour_remaining_percent=claude_percent,
+            claude_five_hour_refresh_text=claude_refresh,
+        )
 
     def invalidate(self) -> None:
         self._fetched_at = None
@@ -385,14 +440,22 @@ class AntigravityUsage:
         usage_sent = False
         ready_after = monotonic() + 4.0
         deadline = monotonic() + self.timeout
+        idle_count = 0
         try:
             while monotonic() < deadline:
                 try:
                     chunk = chunks.get(timeout=0.25)
                 except queue.Empty:
+                    if usage_sent and output:
+                        snapshot = parse_antigravity_usage(output)
+                        if snapshot is not None:
+                            idle_count += 1
+                            if idle_count >= 2:
+                                break
                     continue
                 if chunk is None:
                     break
+                idle_count = 0
                 output = bounded_append(output, chunk)
                 plain = _strip_terminal_control(output)
                 if not trust_sent and "Do you trust the contents of this project?" in plain:
@@ -411,11 +474,11 @@ class AntigravityUsage:
                     usage_sent = True
                 if usage_sent:
                     snapshot = parse_antigravity_usage(output)
-                    has_complete_windows = (
-                        "Five Hour Limit Remaining" in plain
-                        or plain.count("Weekly Limit Remaining") >= 2
-                    )
-                    if snapshot is not None and has_complete_windows:
+                    if (
+                        snapshot is not None
+                        and snapshot.gemini_five_hour_remaining_percent is not None
+                        and snapshot.claude_five_hour_remaining_percent is not None
+                    ):
                         break
         finally:
             with suppress(OSError, RuntimeError):

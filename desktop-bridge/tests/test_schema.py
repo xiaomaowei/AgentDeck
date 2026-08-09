@@ -143,3 +143,103 @@ def test_legacy_payload_without_recent_events_matches_schema() -> None:
             },
         }
     )
+
+
+def test_complete_current_turn_payload_matches_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(
+        {
+            "version": "1.0",
+            "type": "state",
+            "id": "evt_current_turn",
+            "timestamp": None,
+            "payload": {
+                "agent": "codex",
+                "project": "AgentDeck",
+                "status": "working",
+                "message": "Working",
+                "elapsed": 10,
+                "requires_action": False,
+                "actions": [],
+                "target_id": None,
+                "current_turn": {
+                    "id": "turn_123",
+                    "started_at": "2026-08-08T23:45:00Z",
+                    "prompt": "Fix bug",
+                    "items": [
+                        {
+                            "id": "comm_1",
+                            "timestamp": "2026-08-08T23:45:01Z",
+                            "kind": "commentary",
+                            "phase": "delivered",
+                            "label": "Commentary",
+                            "content": "Analyzing...",
+                        },
+                        {
+                            "id": "tool_1",
+                            "timestamp": "2026-08-08T23:45:02Z",
+                            "kind": "tool",
+                            "phase": "completed",
+                            "label": "已完成 指令",
+                        },
+                    ],
+                },
+            },
+        }
+    )
+
+
+def test_current_turn_null_matches_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(
+        {
+            "version": "1.0",
+            "type": "state",
+            "id": "evt_current_turn_null",
+            "timestamp": None,
+            "payload": {
+                "agent": "codex",
+                "project": "AgentDeck",
+                "status": "idle",
+                "message": "Idle",
+                "elapsed": 0,
+                "requires_action": False,
+                "actions": [],
+                "target_id": None,
+                "current_turn": None,
+            },
+        }
+    )
+
+
+def test_malformed_current_turn_rejected_by_schema() -> None:
+    root = Path(__file__).parents[2]
+    schema = json.loads((root / "protocol" / "agentdeck-v1.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    import pytest
+    from jsonschema.exceptions import ValidationError
+
+    with pytest.raises(ValidationError):
+        validator.validate(
+            {
+                "version": "1.0",
+                "type": "state",
+                "id": "evt_malformed_turn",
+                "timestamp": None,
+                "payload": {
+                    "agent": "codex",
+                    "project": "AgentDeck",
+                    "status": "working",
+                    "message": "Working",
+                    "elapsed": 0,
+                    "requires_action": False,
+                    "actions": [],
+                    "target_id": None,
+                    "current_turn": {},  # Empty object missing required fields
+                },
+            }
+        )

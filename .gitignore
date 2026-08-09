@@ -39,3 +39,9 @@ dist/
 # Android local SDK and build state
 local.properties
 .gradle/
+
+# Web UI – never commit built assets, installed packages, or generated copies
+web-ui/dist/
+web-ui/node_modules/
+# Gradle generates a copy of web assets here; never commit it
+android-app/app/build/generated/web-assets/

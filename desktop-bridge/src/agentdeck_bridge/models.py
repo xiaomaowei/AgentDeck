@@ -12,6 +12,11 @@ from uuid import uuid4
 
 from .usage import UsageBucket
 
+MAX_TURN_PROMPT_LENGTH = 8000
+MAX_TURN_CONTENT_LENGTH = 4000
+MAX_TURN_LABEL_LENGTH = 180
+MAX_TURN_TOOL_ITEMS = 20
+
 
 class AgentStatus(StrEnum):
     IDLE = "idle"
@@ -40,6 +45,20 @@ class RecentEventKind(StrEnum):
     STATUS = "status"
 
 
+class TurnItemKind(StrEnum):
+    COMMENTARY = "commentary"
+    TOOL = "tool"
+    APPROVAL = "approval"
+    FINAL = "final"
+
+
+class TurnItemPhase(StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+    WAITING = "waiting"
+    DELIVERED = "delivered"
+
+
 @dataclass(frozen=True, slots=True)
 class RecentEvent:
     kind: str
@@ -54,6 +73,49 @@ class RecentEvent:
         if self.content:
             res["content"] = self.content[:1600]
         return res
+
+
+@dataclass(slots=True)
+class TurnItem:
+    """A single item within a current turn (commentary, tool, approval, or final)."""
+
+    id: str
+    timestamp: str  # ISO-8601 UTC
+    kind: TurnItemKind
+    phase: TurnItemPhase
+    label: str
+    content: str | None = None
+    _sig: str = ""
+
+    def payload(self) -> dict[str, Any]:
+        res: dict[str, Any] = {
+            "id": self.id,
+            "timestamp": self.timestamp,
+            "kind": self.kind.value,
+            "phase": self.phase.value,
+            "label": self.label[:MAX_TURN_LABEL_LENGTH],
+        }
+        if self.content is not None:
+            res["content"] = self.content[:MAX_TURN_CONTENT_LENGTH]
+        return res
+
+
+@dataclass(slots=True)
+class CurrentTurn:
+    """Represents the currently active Codex turn being tracked."""
+
+    id: str
+    started_at: str  # ISO-8601 UTC
+    prompt: str
+    items: list[TurnItem] = field(default_factory=list)
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "started_at": self.started_at,
+            "prompt": self.prompt[:MAX_TURN_PROMPT_LENGTH],
+            "items": [item.payload() for item in self.items],
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +298,7 @@ class AgentState:
     actions: tuple[DeviceAction, ...] = ()
     target_id: str | None = None
     models: tuple[str, ...] = ()  # ordered, de-duped list of model labels used in this session
+    current_turn: CurrentTurn | None = None  # current turn progress (Task 1)
     id: str = field(default_factory=lambda: f"evt_{uuid4().hex}")
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -296,6 +359,8 @@ class AgentState:
             payload["recent_events"] = [e.payload() for e in self.recent_events[:6]]
         if self.models:
             payload["models"] = list(self.models)
+        if self.current_turn is not None:
+            payload["current_turn"] = self.current_turn.payload()
         return payload
 
 

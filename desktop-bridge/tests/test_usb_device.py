@@ -293,3 +293,105 @@ async def test_usb_usage_next_keeps_antigravity_provider_when_quota_is_unavailab
     assert state.payload()["usage_provider"] == "antigravity"
     assert "usage_remaining_percent" not in state.payload()
     assert usb.messages[-1]["payload"]["usage_provider"] == "antigravity"
+
+
+# ---------------------------------------------------------------------------
+# Regression: _background_refresh_usage must invalidate cache before fetch
+# ---------------------------------------------------------------------------
+
+
+class _CachingFakeUsage:
+    """Simulates a real usage reader: returns a cached snapshot until
+    invalidate() is called, then returns the next snapshot from the queue.
+
+    This verifies that _background_refresh_usage actually calls invalidate()
+    before current(), otherwise the old snapshot is returned and the test fails.
+    """
+
+    def __init__(self, snapshots: list[UsageSnapshot]) -> None:
+        self._snapshots = list(snapshots)
+        self._index = 0
+        self._invalidated = False
+
+    def invalidate(self) -> None:
+        self._invalidated = True
+
+    async def current(self) -> UsageSnapshot | None:
+        if not self._invalidated and self._index > 0:
+            # cache still valid – return last fetched
+            return self._snapshots[self._index - 1]
+        if self._index < len(self._snapshots):
+            snap = self._snapshots[self._index]
+            self._index += 1
+            self._invalidated = False
+            return snap
+        return self._snapshots[-1]
+
+
+async def test_background_refresh_invalidates_cache_and_updates_state_and_broadcasts() -> None:
+    """Regression: scheduled refresh must not return the same cached snapshot.
+
+    Uses a caching fake whose return value changes only after invalidate() is
+    called.  After _background_refresh_usage runs, the current state must carry
+    the *new* usage values and the USB broadcast path must have been triggered.
+    """
+    old_snap = UsageSnapshot(
+        remaining_percent=50,
+        reset_date="8/1",
+        reset_available=0,
+        weekly_remaining_percent=50,
+    )
+    new_snap = UsageSnapshot(
+        remaining_percent=30,
+        reset_date="8/8",
+        reset_available=1,
+        weekly_remaining_percent=30,
+    )
+
+    old_ag = UsageSnapshot(
+        remaining_percent=90,
+        reset_date="",
+        reset_available=0,
+        provider="antigravity",
+        weekly_remaining_percent=90,
+    )
+    new_ag = UsageSnapshot(
+        remaining_percent=60,
+        reset_date="",
+        reset_available=0,
+        provider="antigravity",
+        weekly_remaining_percent=60,
+    )
+
+    service = BridgeService(BridgeSettings(usb_enabled=True))
+    service.usage = _CachingFakeUsage([old_snap, new_snap])  # type: ignore[assignment]
+    service.antigravity_usage = _CachingFakeUsage([old_ag, new_ag])  # type: ignore[assignment]
+    usb = FakeUsb()
+    service.usb = usb  # type: ignore[assignment]
+
+    state = await service.store.upsert(make_state("s1", "C:/work/proj"))
+
+    # Simulate first fetch (primes the cache inside the fakes)
+    await service._background_refresh_usage()
+    first_codex = state.codex_usage
+    assert first_codex is not None
+    assert first_codex.weekly_remaining_percent == 50  # old value
+
+    # Now run the background refresh again – without invalidation the caching
+    # fake would return 50/90 again; with invalidation it must return 30/60.
+    await service._background_refresh_usage()
+
+    assert state.codex_usage is not None, "codex_usage must be set after refresh"
+    assert state.codex_usage.weekly_remaining_percent == 30, (
+        "background_refresh_usage must bypass cache (expected new value 30, got old 50)"
+    )
+    assert state.antigravity_usage is not None, "antigravity_usage must be set after refresh"
+    assert state.antigravity_usage.weekly_remaining_percent == 60, (
+        "background_refresh_usage must bypass antigravity cache (expected 60, got old 90)"
+    )
+
+    # Broadcast path: USB must have received a state message with the new data
+    state_messages = [m for m in usb.messages if m.get("type") == "state"]
+    assert state_messages, "broadcast_current must have sent at least one USB state message"
+    last_state_payload = state_messages[-1]["payload"]
+    assert last_state_payload["codex_usage"]["weekly_remaining_percent"] == 30

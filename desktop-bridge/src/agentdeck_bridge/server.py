@@ -143,6 +143,7 @@ class BridgeService:
             return
         self._refreshing_usage = True
         try:
+            self._invalidate_usage_reader()
             codex_snap = await self.usage.current()
             ag_snap = await self.antigravity_usage.current()
             state = await self.store.current()
@@ -151,6 +152,46 @@ class BridgeService:
                 await self.broadcast_current()
         finally:
             self._refreshing_usage = False
+
+    # ------------------------------------------------------------------
+    # Event-driven refresh helpers (pure predicates for easy unit tests)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_completed_state(state: AgentState) -> bool:
+        """Return True when the state represents a just-completed Codex task."""
+        return state.status == AgentStatus.COMPLETED
+
+    @staticmethod
+    def _has_any_zero_percent(
+        codex_snap: UsageSnapshot | None,
+        ag_snap: UsageSnapshot | None,
+    ) -> bool:
+        """Return True when any key usage metric is 0% (stale/exhausted data)."""
+        if codex_snap is not None:
+            weekly = (
+                codex_snap.weekly_remaining_percent
+                if codex_snap.weekly_remaining_percent is not None
+                else codex_snap.remaining_percent
+            )
+            if weekly == 0:
+                return True
+        if ag_snap is not None:
+            if ag_snap.weekly_remaining_percent == 0:
+                return True
+            if ag_snap.gemini_five_hour_remaining_percent == 0:
+                return True
+            if ag_snap.claude_five_hour_remaining_percent == 0:
+                return True
+            # Legacy compat: five_hour_remaining_percent
+            if ag_snap.five_hour_remaining_percent == 0:
+                return True
+        return False
+
+    def _maybe_schedule_event_refresh(self) -> None:
+        """Schedule a background usage refresh if no refresh is currently in flight."""
+        if not self._refreshing_usage:
+            asyncio.create_task(self._background_refresh_usage())
 
     async def receive_hook(self, request: web.Request) -> web.Response:
         adapter = self.adapters.get(request.match_info["agent"])
@@ -176,6 +217,11 @@ class BridgeService:
         else:
             await self.store.upsert(update.state)
         await self.broadcast_current()
+
+        # Event-driven refresh: schedule immediately after a Codex Stop (COMPLETED)
+        # so the hook response is never blocked by the 45-second agy CLI.
+        if self._is_completed_state(update.state):
+            self._maybe_schedule_event_refresh()
 
         if wait_future is None or update.state.target_id is None:
             return web.json_response({})
@@ -326,6 +372,9 @@ class BridgeService:
         ag_stale = (fetched_at_ag is None) or (now - fetched_at_ag >= CACHE_SECONDS)
         if (codex_stale or ag_stale) and not self._refreshing_usage:
             asyncio.create_task(self._background_refresh_usage())
+        elif self._has_any_zero_percent(codex_snap, ag_snap):
+            # Any 0% value likely means stale/exhausted data; trigger a fresh fetch.
+            self._maybe_schedule_event_refresh()
 
     async def _attach_usage(self, state: AgentState) -> None:
         codex_snap = await self.usage.current()
