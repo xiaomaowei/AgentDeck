@@ -69,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({ connected, activePayload }) => {
   }
 
   return (
-    <header className="app-header" aria-label="AgentDeck Header">
+    <header className="app-header" aria-label="AgentDesk Header">
       <div className="header-brand">
         <span className="brand-logo" aria-hidden="true">
           <RobotIcon size={22} />

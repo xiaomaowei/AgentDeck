@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AgentDeck</string>
-    <string name="service_channel">AgentDeck 連線</string>
-    <string name="status_channel">AgentDeck 狀態</string>
+    <string name="app_name">AgentDesk</string>
+    <string name="service_channel">AgentDesk 連線</string>
+    <string name="status_channel">AgentDesk 狀態</string>
 </resources>

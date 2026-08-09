@@ -194,7 +194,7 @@ describe('Header & Format Logic Tests', () => {
   });
 
   describe('ProjectSelector Rendering Contracts', () => {
-    test('renders project name, status pill, and conversation_name with complete aria-label', () => {
+    test('renders project name and conversation_name without a visual status pill, while retaining status in aria-label', () => {
       const dummySelect = vi.fn();
       render(
         <ProjectSelector
@@ -208,13 +208,14 @@ describe('Header & Format Logic Tests', () => {
       expect(screen.getByText('AgentDeck')).toBeInTheDocument();
       expect(screen.getByText('Secondary App')).toBeInTheDocument();
 
-      // Retains status pills
-      expect(screen.getByText('需要確認')).toBeInTheDocument();
-      expect(screen.getByText('待命')).toBeInTheDocument();
-
       // Renders conversation_name
       expect(screen.getByText('Task 2 H5 UI')).toBeInTheDocument();
       expect(screen.getByText('Background Worker')).toBeInTheDocument();
+
+      // Project cards no longer render visual status text or status pills
+      const projectsList = screen.getByRole('list');
+      expect(projectsList.querySelector('.status-pill')).not.toBeInTheDocument();
+      expect(projectsList).not.toHaveTextContent(/需要確認|執行中|已完成|錯誤|等待中|待命/);
 
       // Accessible aria-label includes project name, conversation_name, and status
       const btn = screen.getByRole('button', { name: '切換至專案 AgentDeck (Task 2 H5 UI)，狀態：需要確認' });

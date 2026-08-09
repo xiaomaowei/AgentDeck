@@ -45,7 +45,7 @@ describe('Responsive Same-DOM Contract', () => {
     expect(actionDock).toBeInTheDocument();
 
     // Verify accessible labels exist
-    expect(screen.getByLabelText('AgentDeck Header')).toBeInTheDocument();
+    expect(screen.getByLabelText('AgentDesk Header')).toBeInTheDocument();
     expect(screen.getByLabelText('專案列表')).toBeInTheDocument();
     expect(screen.getByLabelText('目前任務狀態')).toBeInTheDocument();
     expect(screen.getByLabelText('對話與事件進度')).toBeInTheDocument();

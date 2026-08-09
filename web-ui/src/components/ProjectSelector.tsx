@@ -51,9 +51,6 @@ export const ProjectSelector: React.FC<ProjectSelectorProps> = ({
                 <span className="project-name">{p.payload.project}</span>
                 {convName ? <span className="project-conv-name">{convName}</span> : null}
               </div>
-              <span className={`status-pill status-${p.payload.requires_action ? 'action' : p.payload.status}`}>
-                {statusText}
-              </span>
             </button>
           );
         })}

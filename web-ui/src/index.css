@@ -312,40 +312,6 @@ html, body, #root {
   margin-top: 2px;
 }
 
-.status-pill {
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 7px;
-  border-radius: 12px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.status-pill.status-working {
-  background-color: #1a334d;
-  color: var(--color-cyan);
-}
-
-.status-pill.status-action {
-  background-color: #3d2b0f;
-  color: var(--color-amber);
-}
-
-.status-pill.status-completed {
-  background-color: #133324;
-  color: var(--color-green);
-}
-
-.status-pill.status-error {
-  background-color: #3b1419;
-  color: var(--color-red);
-}
-
-.status-pill.status-waiting, .status-pill.status-idle {
-  background-color: var(--border);
-  color: var(--text-muted);
-}
-
 /* Active Status Bar */
 .active-status-card {
   background-color: var(--surface);

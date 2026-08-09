@@ -100,7 +100,7 @@ public final class AgentDeckService extends Service implements BridgeClient.Even
     private Notification connectionNotification(boolean connected) {
         return new Notification.Builder(this, CONNECTION_CHANNEL)
                 .setSmallIcon(com.agentdeck.mobile.R.drawable.ic_agentdeck)
-                .setContentTitle("AgentDeck")
+                .setContentTitle("AgentDesk")
                 .setContentText(connected ? "本機 Bridge 已連線" : "正在等待本機 Bridge")
                 .setContentIntent(openAppIntent())
                 .setOngoing(true)
