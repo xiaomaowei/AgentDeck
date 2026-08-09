@@ -34,17 +34,22 @@ export const ProjectSelector: React.FC<ProjectSelectorProps> = ({
             ? '等待中'
             : '待命';
 
+          const convName = p.payload.conversation_name?.trim();
+          const convAria = convName ? ` (${convName})` : '';
+          const ariaLabel = `切換至專案 ${p.payload.project}${convAria}，狀態：${statusText}`;
+
           return (
             <button
               key={p.id}
               type="button"
               className={`project-item ${isSelected ? 'selected' : ''}`}
               onClick={() => onSelectProject(p.id)}
-              aria-label={`切換至專案 ${p.payload.project}，狀態：${statusText}`}
+              aria-label={ariaLabel}
               aria-current={isSelected ? 'true' : undefined}
             >
               <div className="project-item-main">
                 <span className="project-name">{p.payload.project}</span>
+                {convName ? <span className="project-conv-name">{convName}</span> : null}
               </div>
               <span className={`status-pill status-${p.payload.requires_action ? 'action' : p.payload.status}`}>
                 {statusText}

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { SquareTerminal } from 'lucide-react';
 import { TurnItem } from '../types/dashboard';
 import { SafeMarkdown } from './SafeMarkdown';
 
@@ -7,8 +8,6 @@ interface TurnItemViewProps {
 }
 
 export const TurnItemView: React.FC<TurnItemViewProps> = ({ item }) => {
-  const [isOpen, setIsOpen] = useState(item.phase === 'running');
-
   if (item.kind === 'commentary') {
     return (
       <div className="turn-item turn-commentary">
@@ -44,7 +43,7 @@ export const TurnItemView: React.FC<TurnItemViewProps> = ({ item }) => {
     );
   }
 
-  // item.kind === 'tool' (Collapsible tool activity)
+  // item.kind === 'tool' (Compact muted single-line event with SquareTerminal icon)
   const phaseLabel =
     item.phase === 'running'
       ? '執行中'
@@ -54,37 +53,17 @@ export const TurnItemView: React.FC<TurnItemViewProps> = ({ item }) => {
       ? '等待中'
       : '已傳送';
 
-  const contentId = `tool-content-${item.id}`;
+  const fullText = item.content ? `${item.label}: ${item.content}` : item.label;
 
   return (
-    <div className={`turn-item turn-tool ${item.phase}`}>
-      <button
-        type="button"
-        className="tool-summary-bar"
-        onClick={() => setIsOpen(!isOpen)}
-        aria-expanded={isOpen}
-        aria-controls={contentId}
-        aria-label={`工具活動: ${item.label} (${phaseLabel})`}
-      >
-        <span className="tool-toggle-icon" aria-hidden="true">
-          {isOpen ? '▼' : '▶'}
-        </span>
-        <span className="tool-icon" aria-hidden="true">🛠️</span>
-        <span className="tool-label">{item.label}</span>
-        <span className={`phase-badge phase-${item.phase}`}>{phaseLabel}</span>
-      </button>
-
-      {isOpen && (
-        <div id={contentId} className="tool-details-body">
-          {item.content ? (
-            <pre className="tool-content-pre">
-              <code>{item.content}</code>
-            </pre>
-          ) : (
-            <div className="tool-no-content">無詳細輸出</div>
-          )}
-        </div>
-      )}
+    <div
+      className={`turn-item turn-tool compact-tool-event phase-${item.phase}`}
+      title={fullText}
+      aria-label={`工具活動: ${item.label} (${phaseLabel})`}
+    >
+      <SquareTerminal className="tool-event-icon" size={14} aria-hidden="true" />
+      <span className="tool-event-text">{fullText}</span>
+      <span className={`phase-badge phase-${item.phase}`}>{phaseLabel}</span>
     </div>
   );
 };

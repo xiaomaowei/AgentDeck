@@ -3,6 +3,7 @@ import { useHostBridge } from './hooks/useHostBridge';
 import { Header } from './components/Header';
 import { ProjectSelector } from './components/ProjectSelector';
 import { ActiveStatusBar } from './components/ActiveStatusBar';
+import { ProgressStepper } from './components/ProgressStepper';
 import { ConversationView } from './components/ConversationView';
 import { ActionDock } from './components/ActionDock';
 import './index.css';
@@ -29,6 +30,11 @@ export const App: React.FC = () => {
 
         <main className="content-section">
           <ActiveStatusBar payload={activePayload} />
+          <ProgressStepper
+            steps={activePayload?.steps}
+            currentStep={activePayload?.current_step}
+            status={activePayload?.status}
+          />
           <ConversationView payload={activePayload} />
           <ActionDock
             payload={activePayload}

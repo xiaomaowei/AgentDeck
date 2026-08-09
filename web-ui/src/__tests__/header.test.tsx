@@ -75,7 +75,7 @@ describe('Header & Format Logic Tests', () => {
     test('renders brand logo, removes brand text "AgentDeck", and maintains connection presence', () => {
       render(<Header connected={true} activePayload={null} />);
       expect(screen.queryByText('AgentDeck')).not.toBeInTheDocument();
-      expect(screen.getByText('🤖')).toBeInTheDocument();
+      expect(screen.getByTestId('robot-mark-svg')).toBeInTheDocument();
       expect(screen.getByText('本機在線')).toBeInTheDocument();
 
       render(<Header connected={false} activePayload={null} />);
@@ -193,8 +193,8 @@ describe('Header & Format Logic Tests', () => {
     });
   });
 
-  describe('ProjectSelector Simplification Contracts', () => {
-    test('renders project name and status pill, but omits conversation_name', () => {
+  describe('ProjectSelector Rendering Contracts', () => {
+    test('renders project name, status pill, and conversation_name with complete aria-label', () => {
       const dummySelect = vi.fn();
       render(
         <ProjectSelector
@@ -212,12 +212,12 @@ describe('Header & Format Logic Tests', () => {
       expect(screen.getByText('需要確認')).toBeInTheDocument();
       expect(screen.getByText('待命')).toBeInTheDocument();
 
-      // Removes conversation_name
-      expect(screen.queryByText('Task 2 H5 UI')).not.toBeInTheDocument();
-      expect(screen.queryByText('Background Worker')).not.toBeInTheDocument();
+      // Renders conversation_name
+      expect(screen.getByText('Task 2 H5 UI')).toBeInTheDocument();
+      expect(screen.getByText('Background Worker')).toBeInTheDocument();
 
-      // Accessible aria-label includes project name and status without conversation_name
-      const btn = screen.getByRole('button', { name: '切換至專案 AgentDeck，狀態：需要確認' });
+      // Accessible aria-label includes project name, conversation_name, and status
+      const btn = screen.getByRole('button', { name: '切換至專案 AgentDeck (Task 2 H5 UI)，狀態：需要確認' });
       expect(btn).toBeInTheDocument();
     });
   });

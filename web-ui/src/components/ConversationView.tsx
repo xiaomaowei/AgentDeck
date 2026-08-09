@@ -3,6 +3,8 @@ import { StatePayload, RecentEvent } from '../types/dashboard';
 import { TurnItemView } from './TurnItemView';
 import { SafeMarkdown } from './SafeMarkdown';
 import { NewProgressBadge } from './NewProgressBadge';
+import { RobotIcon } from './RobotIcon';
+import { SquareTerminal } from 'lucide-react';
 
 interface ConversationViewProps {
   payload: StatePayload | null;
@@ -81,7 +83,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({ payload }) =
     return (
       <div className="conversation-container empty-conversation">
         <div className="empty-state-card">
-          <span className="empty-icon">🤖</span>
+          <span className="empty-icon"><RobotIcon size={48} /></span>
           <h3>等待本機 Bridge 連線</h3>
           <p>請於電腦上執行 Start-AgentDeckAndroid.ps1</p>
           <p className="empty-sub">手機將透過 USB 自動同步 AI Agent 儀表板</p>
@@ -127,19 +129,38 @@ export const ConversationView: React.FC<ConversationViewProps> = ({ payload }) =
               <span className="legacy-title">最新事件</span>
             </div>
             <div className="legacy-events-list">
-              {recentEvents.map((ev: RecentEvent, idx: number) => (
-                <div key={idx} className={`legacy-event-item kind-${ev.kind}`}>
-                  <div className="event-meta">
-                    <span className="event-kind">{ev.kind}</span>
-                    <span className="event-label">{ev.label}</span>
-                  </div>
-                  {ev.content && (
-                    <div className="event-content">
-                      <SafeMarkdown content={ev.content} />
+              {recentEvents.map((ev: RecentEvent, idx: number) => {
+                const isCommandOrTool = ev.kind === 'command' || ev.kind === 'tool';
+                const fullText = ev.content ? `${ev.label}: ${ev.content}` : ev.label;
+
+                if (isCommandOrTool) {
+                  return (
+                    <div
+                      key={idx}
+                      className={`legacy-event-item compact-event-row kind-${ev.kind}`}
+                      title={fullText}
+                      aria-label={`事件: ${ev.label}`}
+                    >
+                      <SquareTerminal className="event-terminal-icon" size={14} aria-hidden="true" />
+                      <span className="event-compact-text">{fullText}</span>
                     </div>
-                  )}
-                </div>
-              ))}
+                  );
+                }
+
+                return (
+                  <div key={idx} className={`legacy-event-item legacy-reply-item kind-${ev.kind}`}>
+                    <div className="event-meta">
+                      <span className="event-kind">{ev.kind}</span>
+                      <span className="event-label">{ev.label}</span>
+                    </div>
+                    {ev.content && (
+                      <div className="event-content">
+                        <SafeMarkdown content={ev.content} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : (

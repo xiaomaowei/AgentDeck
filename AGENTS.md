@@ -548,7 +548,7 @@ Codex Review 應集中在：
 **Implementation Routing**
 
 **強制第一優先：agy**
-- Gemini 3.6 Flash · medium
+- Gemini 3.6 Flash
 - Claude Sonnet 4.6
 - 任一 agy 模型可用時，禁止使用 Codex Implementation Agent
 

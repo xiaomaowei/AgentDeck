@@ -213,14 +213,13 @@ class CodexAdapter(AgentAdapter):
         if event_name in ("PreToolUse", "PostToolUse", "PermissionRequest"):
             tool_name = str(event.get("tool_name", "tool"))
             tool_input = event.get("tool_input")
-            tool_summary = self._tool_summary(tool_name, tool_input)
+            _, label = self._format_tool_event_label(event_name, tool_name, tool_input)
             inv_id = self._extract_tool_invocation_id(event)
             sig = self._tool_invocation_signature(tool_name, tool_input)
 
             if event_name == "PermissionRequest":
                 kind = TurnItemKind.APPROVAL
                 phase = TurnItemPhase.WAITING
-                label = f"需要確認 {tool_summary}" if tool_summary != "指令" else "需要確認指令"
 
                 existing: TurnItem | None = None
                 if inv_id:
@@ -257,7 +256,6 @@ class CodexAdapter(AgentAdapter):
             elif event_name == "PreToolUse":
                 kind = TurnItemKind.TOOL
                 phase = TurnItemPhase.RUNNING
-                label = f"正在執行 {tool_summary}" if tool_summary != "指令" else "執行了指令"
 
                 # Mark any matching WAITING approval item as DELIVERED so it doesn't
                 # steal PostToolUse
@@ -302,7 +300,6 @@ class CodexAdapter(AgentAdapter):
             else:  # PostToolUse
                 kind = TurnItemKind.TOOL
                 phase = TurnItemPhase.COMPLETED
-                label = f"已完成 {tool_summary}" if tool_summary != "指令" else "完成了指令"
 
                 existing: TurnItem | None = None
                 if inv_id:
@@ -1034,40 +1031,48 @@ class CodexAdapter(AgentAdapter):
         return tool_name or "指令"
 
     @staticmethod
+    def _format_tool_event_label(
+        event_name: str, tool_name: str, tool_input: Any
+    ) -> tuple[str, str]:
+        """Format event label and kind consistently for current_turn and recent_events."""
+        tool_summary = CodexAdapter._tool_summary(tool_name, tool_input)
+        if tool_summary == "指令":
+            kind_str = "command"
+            raw_command = tool_input.get("command") if isinstance(tool_input, dict) else None
+            preview = redact_command(raw_command)
+            if preview:
+                if event_name == "PreToolUse":
+                    label = f"正在執行 {preview}"
+                elif event_name == "PostToolUse":
+                    label = f"已執行 {preview}"
+                else:  # PermissionRequest
+                    label = f"需要確認 {preview}"
+            else:
+                if event_name == "PreToolUse":
+                    label = "執行了指令"
+                elif event_name == "PostToolUse":
+                    label = "完成了指令"
+                else:  # PermissionRequest
+                    label = "需要確認指令"
+        else:
+            kind_str = "tool"
+            if event_name == "PreToolUse":
+                label = f"正在執行 {tool_summary}"
+            elif event_name == "PostToolUse":
+                label = f"已完成 {tool_summary}"
+            else:  # PermissionRequest
+                label = f"需要確認 {tool_summary}"
+        return kind_str, label[:MAX_MESSAGE_LENGTH]
+
+    @staticmethod
     def _extract_recent_event(
         event_name: str, event: dict[str, Any], message: str
     ) -> RecentEvent | None:
         if event_name in ("PreToolUse", "PostToolUse", "PermissionRequest"):
             tool_name = str(event.get("tool_name", "tool"))
-            tool_summary = CodexAdapter._tool_summary(tool_name, event.get("tool_input"))
-            if tool_summary == "指令":
-                kind = "command"
-                tool_input = event.get("tool_input")
-                raw_command = tool_input.get("command") if isinstance(tool_input, dict) else None
-                preview = redact_command(raw_command)
-                if preview:
-                    if event_name == "PreToolUse":
-                        label = f"正在執行 {preview}"
-                    elif event_name == "PostToolUse":
-                        label = f"已執行 {preview}"
-                    else:
-                        label = f"需要確認 {preview}"
-                else:
-                    if event_name == "PreToolUse":
-                        label = "執行了指令"
-                    elif event_name == "PostToolUse":
-                        label = "完成了指令"
-                    else:
-                        label = "需要確認指令"
-            else:
-                kind = "tool"
-                if event_name == "PreToolUse":
-                    label = f"正在執行 {tool_summary}"
-                elif event_name == "PostToolUse":
-                    label = f"已完成 {tool_summary}"
-                else:
-                    label = f"需要確認 {tool_summary}"
-            return RecentEvent(kind=kind, label=label[:180], content=None)
+            tool_input = event.get("tool_input")
+            kind, label = CodexAdapter._format_tool_event_label(event_name, tool_name, tool_input)
+            return RecentEvent(kind=kind, label=label, content=None)
 
         if event_name == "Stop":
             last_reply = event.get("last_assistant_message")

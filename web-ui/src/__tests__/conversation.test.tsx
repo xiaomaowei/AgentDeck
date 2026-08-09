@@ -13,34 +13,29 @@ describe('Conversation & Component Rendering', () => {
     expect(screen.getByText('提問')).toBeInTheDocument();
     expect(screen.getByText('Test Prompt')).toBeInTheDocument();
     expect(screen.getByText('Analyzing codebase structure...')).toBeInTheDocument();
-    expect(screen.getByText('PreToolUse: git status')).toBeInTheDocument();
-    expect(screen.getByText('PostToolUse: git status')).toBeInTheDocument();
+    expect(screen.getByText(/PreToolUse: git status/)).toBeInTheDocument();
+    expect(screen.getByText(/PostToolUse: git status/)).toBeInTheDocument();
     expect(screen.getByText('✓ 最終答案')).toBeInTheDocument();
     expect(screen.getByText(/Task completed successfully/)).toBeInTheDocument();
   });
 
-  test('collapsible tool item toggles content visibility', () => {
-    render(<ConversationView payload={sampleDashboardWithTurn.current!.payload} />);
+  test('renders tool item as compact single-line event with title and label', () => {
+    const { container } = render(<ConversationView payload={sampleDashboardWithTurn.current!.payload} />);
 
-    // Tool t1 is running so default expanded
-    expect(screen.getByText('git status --short')).toBeInTheDocument();
+    // Tool items are compact single line events
+    const toolEvents = container.querySelectorAll('.compact-tool-event');
+    expect(toolEvents.length).toBeGreaterThan(0);
 
-    // Tool t2 is completed so default collapsed
-    expect(screen.queryByText('M web-ui/src/App.tsx')).not.toBeInTheDocument();
-
-    // Click on t2 to expand
-    const t2Btn = screen.getByRole('button', { name: /PostToolUse: git status/i });
-    fireEvent.click(t2Btn);
-
-    expect(screen.getByText('M web-ui/src/App.tsx')).toBeInTheDocument();
+    // Shows label and content combined in single line muted text
+    expect(screen.getByText('PreToolUse: git status: git status --short')).toBeInTheDocument();
+    expect(screen.getByText('PostToolUse: git status: M web-ui/src/App.tsx')).toBeInTheDocument();
   });
 
   test('renders legacy recent_events when current_turn is null', () => {
     render(<ConversationView payload={sampleDashboardLegacy.current!.payload} />);
 
     expect(screen.getByText('最新事件')).toBeInTheDocument();
-    expect(screen.getByText('git status')).toBeInTheDocument();
-    expect(screen.getByText('On branch main nothing to commit')).toBeInTheDocument();
+    expect(screen.getByText(/git status: On branch main/)).toBeInTheDocument();
     expect(screen.getByText('Working tree is clean.')).toBeInTheDocument();
   });
 

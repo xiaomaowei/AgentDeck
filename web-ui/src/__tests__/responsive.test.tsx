@@ -51,7 +51,7 @@ describe('Responsive Same-DOM Contract', () => {
     expect(screen.getByLabelText('對話與事件進度')).toBeInTheDocument();
   });
 
-  test('header responsive layout enforces CSS Grid areas and flex wrapping rules', async () => {
+  test('header landscape layout enforces 3-layer nowrap and compact sidebar width', async () => {
     // Import CSS file content to verify CSS contract rules directly
     const fs = await import('fs');
     const path = await import('path');
@@ -70,30 +70,28 @@ describe('Responsive Same-DOM Contract', () => {
     expect(headerBlock).toContain('"usage usage"');
     expect(headerBlock).toContain('minmax(0, 1fr)');
 
-    // Rule 2: landscape / wide CSS Grid areas contract
-    expect(cssContent).toContain('"brand usage connection"');
+    // Rule 2: Extract landscape media query block
+    const mediaMatch = cssContent.match(/@media[^{]+\(orientation:\s*landscape\)[^{]*\{([\s\S]+?\n\})/);
+    expect(mediaMatch).not.toBeNull();
+    const mediaBlock = mediaMatch![1];
 
-    // Rule 3: .header-usage-row must have width:100%, min-width:0, max-width:100%, flex-wrap:wrap, no overflow-x:auto
-    const usageRowMatch = cssContent.match(/\.header-usage-row\s*\{([^}]+)\}/);
+    expect(mediaBlock).toContain('"brand usage connection"');
+
+    // Rule 3: Enforce flex-wrap: nowrap on all 3 layers in landscape
+    const usageRowMatch = mediaBlock.match(/\.header-usage-row\s*\{([^}]+)\}/);
     expect(usageRowMatch).not.toBeNull();
-    const usageRowBlock = usageRowMatch![1];
-    expect(usageRowBlock).toContain('width: 100%');
-    expect(usageRowBlock).toContain('min-width: 0');
-    expect(usageRowBlock).toContain('max-width: 100%');
-    expect(usageRowBlock).toContain('flex-wrap: wrap');
-    expect(usageRowBlock).not.toContain('overflow-x: auto');
+    expect(usageRowMatch![1]).toContain('flex-wrap: nowrap');
 
-    // Rule 4: .usage-item and .antigravity-compact allow wrapping
-    const usageItemMatch = cssContent.match(/\.usage-item\s*\{([^}]+)\}/);
+    const usageItemMatch = mediaBlock.match(/\.usage-item\s*\{([^}]+)\}/);
     expect(usageItemMatch).not.toBeNull();
-    const usageItemBlock = usageItemMatch![1];
-    expect(usageItemBlock).toContain('flex-wrap: wrap');
-    expect(usageItemBlock).not.toContain('white-space: nowrap');
+    expect(usageItemMatch![1]).toContain('flex-wrap: nowrap');
 
-    const compactMatch = cssContent.match(/\.antigravity-compact\s*\{([^}]+)\}/);
+    const compactMatch = mediaBlock.match(/\.antigravity-compact\s*\{([^}]+)\}/);
     expect(compactMatch).not.toBeNull();
-    const compactBlock = compactMatch![1];
-    expect(compactBlock).toContain('flex-wrap: wrap');
+    expect(compactMatch![1]).toContain('flex-wrap: nowrap');
+
+    // Rule 4: landscape sidebar width is compact (210px)
+    expect(cssContent).toContain('width: 210px;');
   });
 
   test('active status bar responsive layout enforces landscape flex row and compact flex wrap rules', async () => {
