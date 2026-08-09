@@ -167,6 +167,25 @@ _EFFORT_DISPLAY: dict[str, str] = {
     "low": "Low",
 }
 
+_EFFORT_SUFFIXES: tuple[str, ...] = (" High", " Medium", " Low")
+
+
+def get_model_base_name(label: str) -> str:
+    """Return the base model name of a display label by stripping effort suffixes if present."""
+    if not isinstance(label, str):
+        return ""
+    for suffix in _EFFORT_SUFFIXES:
+        if label.endswith(suffix):
+            return label[: -len(suffix)]
+    return label
+
+
+def has_effort_suffix(label: str) -> bool:
+    """Check whether a model display label includes an effort level suffix."""
+    if not isinstance(label, str):
+        return False
+    return label.endswith(_EFFORT_SUFFIXES)
+
 
 def normalize_model_slug(slug: str, effort: str | None = None) -> str:
     """Return a human-readable model label from a raw model slug.

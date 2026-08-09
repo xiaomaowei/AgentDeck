@@ -13,7 +13,7 @@ AgentDeck turns a USB-connected Android phone into an always-visible dashboard f
 - Codex lifecycle Hook example and global Hook installer
 - Versioned AgentDeck Protocol v1 schema and examples
 
-The app shows project, conversation, status, elapsed time, usage, and supported Approve/Reject actions. It reconnects to the local Bridge and preserves a last-known dashboard while the USB tunnel is restored.
+The app shows project, conversation, status, elapsed time, usage, model history (merging effort variants of the same model to display the complete name), and supported Approve/Reject actions. It reconnects to the local Bridge and preserves a last-known dashboard while the USB tunnel is restored.
 
 ## Requirements
 

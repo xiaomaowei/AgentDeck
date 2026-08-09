@@ -179,3 +179,29 @@ async def test_store_upsert_merges_model_history_and_limits_max_8() -> None:
     result = await store.upsert(second)
 
     assert result.models == tuple(f"Model {index}" for index in range(8))
+
+
+async def test_store_upsert_deduplicates_models_by_base_name_and_upgrades_effort() -> None:
+    """Integration test: bare model label upgraded to effort-qualified label without duplication.
+
+    Scenario:
+      1st event: session has models ("Terra", "Luna", "Sol")  – Luna is bare (no effort suffix)
+      2nd event: session reports ("Luna High",)               – same base, with effort
+    Expected result: ("Terra", "Luna High", "Sol")
+      - "Luna" is upgraded to "Luna High" in-place (position preserved)
+      - total count stays at 3, not 4
+      - other models ("Terra", "Sol") are unaffected
+    """
+    store = StateStore()
+
+    first = make_state("codex", "session-effort-dedup", "C:/work/alpha")
+    first.models = ("Terra", "Luna", "Sol")
+    await store.upsert(first)
+
+    second = make_state("codex", "session-effort-dedup", "C:/work/alpha")
+    second.models = ("Luna High",)
+    result = await store.upsert(second)
+
+    assert result.models == ("Terra", "Luna High", "Sol"), (
+        f"Expected ('Terra', 'Luna High', 'Sol'), got {result.models}"
+    )

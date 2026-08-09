@@ -5,7 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 
-from .models import AgentState, AgentStatus, DeviceAction, RecentEvent
+from .models import (
+    AgentState,
+    AgentStatus,
+    DeviceAction,
+    RecentEvent,
+    get_model_base_name,
+    has_effort_suffix,
+)
 
 
 def _is_attachment_placeholder(name: str) -> bool:
@@ -43,11 +50,23 @@ class StateStore:
                     deduped_events.append(ev)
             state.recent_events = tuple(deduped_events[-6:])
 
-            # Merge model history: preserve previous accumulated models, add new ones
+            # Merge model history: preserve previous accumulated models, add new ones.
+            # Deduplicate by base model name (strips effort suffix), upgrading bare label
+            # to effort-qualified label in-place when the same base name appears again.
             if previous is not None and previous.models:
                 merged_models: list[str] = list(previous.models)
                 for m in state.models:
-                    if m not in merged_models:
+                    base = get_model_base_name(m)
+                    new_has_effort = has_effort_suffix(m)
+                    matched = False
+                    for i, existing in enumerate(merged_models):
+                        if get_model_base_name(existing) == base:
+                            # Upgrade bare → effort in-place; never downgrade effort → bare
+                            if new_has_effort or not has_effort_suffix(existing):
+                                merged_models[i] = m
+                            matched = True
+                            break
+                    if not matched and len(merged_models) < 8:
                         merged_models.append(m)
                 state.models = tuple(merged_models[:8])
 

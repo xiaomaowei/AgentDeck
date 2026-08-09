@@ -21,6 +21,8 @@ from ..models import (
     TurnItemKind,
     TurnItemPhase,
     extract_agy_model,
+    get_model_base_name,
+    has_effort_suffix,
     normalize_model_slug,
     resolve_project,
 )
@@ -541,8 +543,30 @@ class CodexAdapter(AgentAdapter):
             return
         history = self._model_history.setdefault(session_id, [])
         for label in labels:
-            if label not in history and len(history) < MAX_MODEL_HISTORY:
-                history.append(label)
+            self._accumulate_model_label(history, label)
+
+    @staticmethod
+    def _accumulate_model_label(history: list[str], label: str) -> None:
+        """Accumulate a model label into history, deduplicating by base model name.
+
+        If the same model base name is already in history:
+          - If new label has effort or existing entry lacks effort, update entry in place.
+          - If existing entry has effort and new label lacks effort, retain existing entry.
+        If base model name is not in history:
+          - Append new label if limit MAX_MODEL_HISTORY is not reached.
+        """
+        base_name = get_model_base_name(label)
+        new_has_effort = has_effort_suffix(label)
+
+        for i, existing in enumerate(history):
+            if get_model_base_name(existing) == base_name:
+                existing_has_effort = has_effort_suffix(existing)
+                if new_has_effort or not existing_has_effort:
+                    history[i] = label
+                return
+
+        if len(history) < MAX_MODEL_HISTORY:
+            history.append(label)
 
     @staticmethod
     def _read_transcript_effort(transcript_path: object) -> str | None:

@@ -3,7 +3,13 @@
 import json
 
 from agentdeck_bridge.adapters.codex import CodexAdapter
-from agentdeck_bridge.models import AntigravityUsageData, extract_agy_model, normalize_model_slug
+from agentdeck_bridge.models import (
+    AntigravityUsageData,
+    extract_agy_model,
+    get_model_base_name,
+    has_effort_suffix,
+    normalize_model_slug,
+)
 from agentdeck_bridge.usage import _clamp_percent, parse_antigravity_usage
 
 # --- normalize_model_slug
@@ -263,6 +269,107 @@ def test_transcript_effort_accepts_only_bounded_turn_context_payload(tmp_path) -
     )
 
     assert update.state.models == ("Sol Low",)
+
+
+def test_get_model_base_name_and_has_effort_suffix() -> None:
+    assert get_model_base_name("Luna High") == "Luna"
+    assert get_model_base_name("Luna Medium") == "Luna"
+    assert get_model_base_name("Luna Low") == "Luna"
+    assert get_model_base_name("Luna") == "Luna"
+    assert get_model_base_name("Gemini 3.6 Flash") == "Gemini 3.6 Flash"
+    assert get_model_base_name("Claude Sonnet 4.6") == "Claude Sonnet 4.6"
+
+    assert has_effort_suffix("Luna High") is True
+    assert has_effort_suffix("Sol Low") is True
+    assert has_effort_suffix("Luna") is False
+    assert has_effort_suffix("Gemini 3.6 Flash") is False
+
+
+def test_codex_adapter_effort_then_bare_does_not_duplicate() -> None:
+    adapter = CodexAdapter()
+    common = {"session_id": "sess-effort-bare", "cwd": "C:/work/AgentDesk", "tool_name": "Bash"}
+
+    # 1. Receive model with effort -> "Luna High"
+    u1 = adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PreToolUse",
+            "model": "gpt-5.6-luna",
+            "effort": "high",
+        }
+    )
+    assert u1.state.models == ("Luna High",)
+
+    # 2. Receive model without effort -> should NOT append "Luna"
+    u2 = adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PostToolUse",
+            "model": "gpt-5.6-luna",
+        }
+    )
+    assert u2.state.models == ("Luna High",)
+
+
+def test_codex_adapter_bare_then_effort_upgrades_in_place() -> None:
+    adapter = CodexAdapter()
+    common = {"session_id": "sess-bare-effort", "cwd": "C:/work/AgentDesk", "tool_name": "Bash"}
+
+    # 1. Receive model without effort -> "Luna"
+    u1 = adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PreToolUse",
+            "model": "gpt-5.6-luna",
+        }
+    )
+    assert u1.state.models == ("Luna",)
+
+    # 2. Receive model with effort -> upgraded in place to "Luna High"
+    u2 = adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PostToolUse",
+            "model": "gpt-5.6-luna",
+            "effort": "high",
+        }
+    )
+    assert u2.state.models == ("Luna High",)
+
+
+def test_codex_adapter_bare_then_effort_preserves_position_with_other_models() -> None:
+    adapter = CodexAdapter()
+    common = {"session_id": "sess-order-upgrade", "cwd": "C:/work/AgentDesk", "tool_name": "Bash"}
+
+    # 1. Bare model "Luna"
+    adapter.translate({**common, "hook_event_name": "PreToolUse", "model": "gpt-5.6-luna"})
+    # 2. Another model "Gemini 3.6 Flash"
+    adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "agy --model gemini-3.6-flash"},
+        }
+    )
+    # 3. Another model "Claude Sonnet 4.6"
+    adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "agy --model claude-sonnet-4-6"},
+        }
+    )
+    # 4. Effort model "gpt-5.6-luna" with high effort
+    u4 = adapter.translate(
+        {
+            **common,
+            "hook_event_name": "PostToolUse",
+            "model": "gpt-5.6-luna",
+            "effort": "high",
+        }
+    )
+
+    assert u4.state.models == ("Luna High", "Gemini 3.6 Flash", "Claude Sonnet 4.6")
 
 
 # --- AntigravityUsageData payload decimal formatting
